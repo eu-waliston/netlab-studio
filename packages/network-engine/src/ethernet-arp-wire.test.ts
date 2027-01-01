@@ -13,7 +13,7 @@ describe("Ethernet II wire format", () => {
   it("rejects truncated and invalid frames", () => {
     expect(() => readEthernetFrame(new Uint8Array(10))).toThrow();
     const bytes = serializeEthernetFrame({ sourceMac: "02:00:00:00:00:01", destinationMac: "ff:ff:ff:ff:ff:ff", vlanId: 10 }, ETHERTYPE_ARP, new Uint8Array());
-    bytes[15] = 0xff;
+    bytes[14] = 0x0f; bytes[15] = 0xff;
     expect(() => readEthernetFrame(bytes)).toThrow();
   });
 });
