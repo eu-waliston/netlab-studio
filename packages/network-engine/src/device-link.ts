@@ -138,7 +138,8 @@ export class NetworkTopology {
     const iface = router.getInterfaces().find((item) => item.name === interfaceName);
     if (!iface) throw new Error(`Router interface ${interfaceName} does not exist`);
     const key = `${switchId}:${switchPortId}`;
-    if (this.portLinks.has(key)) throw new Error(`Switch port ${switchPortId} is already connected`);\n    const existingRouterPort = [...this.routerPorts.values()].filter((link) => `${link.switchDevice.id}:${link.switchPortId}` === key);\n    if (existingRouterPort.some((link) => link.router.id !== routerId || link.switchDevice.id !== switchId)) throw new Error(`Switch port ${switchPortId} is already connected`);
+    if (this.portLinks.has(key)) throw new Error(`Switch port ${switchPortId} is already connected`);
+    const existingRouterPort = [...this.routerPorts.values()].filter((link) => `${link.switchDevice.id}:${link.switchPortId}` === key);\n    if (existingRouterPort.some((link) => link.router.id !== routerId || link.switchDevice.id !== switchId)) throw new Error(`Switch port ${switchPortId} is already connected`);
     if ([...this.routerPorts.values()].some((link) => link.router.id === routerId && link.interfaceName === interfaceName)) throw new Error(`Router interface ${interfaceName} is already connected`);
     const port = switchDevice.getPorts().find((item) => item.id === switchPortId);
     if (!port) throw new Error(`Switch port ${switchPortId} does not exist`);
@@ -153,7 +154,18 @@ export class NetworkTopology {
     if (!router) throw new Error(`Router ${routerId} does not exist`);
     router.setInterfaceStatus(interfaceName, status);
     const link = this.routerPorts.get(`${routerId}:${interfaceName}`);
-    if (link) { link.status = status; link.switchDevice.setPortOperationalStatus(link.switchPortId, status); }
+    if (link) {
+      link.status = status;
+      const physicalPortHasActiveInterface = [...this.routerPorts.values()].some(
+        (entry) => entry.switchDevice.id === link.switchDevice.id
+          && entry.switchPortId === link.switchPortId
+          && entry.status === "up",
+      );
+      link.switchDevice.setPortOperationalStatus(
+        link.switchPortId,
+        physicalPortHasActiveInterface ? "up" : "down",
+      );
+    }
   }
 
   addDevice(device: VirtualPc): void {
@@ -294,4 +306,46 @@ export class NetworkTopology {
     const echoReplies = reply.deliveredTo.includes(source.id) ? 1 : 0;
     return { reachable: echoReplies === 1, destinationIp, reason: echoReplies ? "echo-reply" : "echo-timeout", arpResolved: true, echoReplies };
   }
+  getDevices(): VirtualPc[] { return [...this.devices.values()]; }
+  getLinks(): LinkSnapshot[] { return [...this.links.values()].map((link) => link.snapshot()); }
 
+  private requireDevice(id: string): VirtualPc {
+    const device = this.devices.get(id);
+    if (!device) throw new Error(`Device ${id} does not exist`);
+    return device;
+  }
+
+  private requireSwitch(id: string): SwitchCore {
+    const device = this.switches.get(id);
+    if (!device) throw new Error(`Switch ${id} does not exist`);
+    return device;
+  }
+}
+
+function normalizeMac(value: string): string {
+  const mac = value.trim().toLowerCase().replaceAll("-", ":");
+  if (!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(mac)) throw new Error("Invalid MAC address");
+  return mac;
+}
+
+function isMulticast(mac: string): boolean {
+  return (parseInt(mac.slice(0, 2), 16) & 1) !== 0;
+}
+
+function isValidIpv4(value: string): boolean {
+  const parts = value.split(".");
+  return parts.length === 4 && parts.every(
+    (part) => /^\d{1,3}$/.test(part) && Number(part) >= 0 && Number(part) <= 255,
+  );
+}
+
+function isSameSubnet(first: string, second: string, mask: string): boolean {
+  const toNumber = (ip: string) => ip.split(".").reduce((value, part) => (value * 256) + Number(part), 0);
+  return (toNumber(first) & toNumber(mask)) === (toNumber(second) & toNumber(mask));
+}
+
+function sourceVlan(link: NetworkLink): number {
+  const port = link.switchDevice.getPorts().find((item) => item.id === link.switchPortId);
+  if (!port) throw new Error(`Switch port ${link.switchPortId} does not exist`);
+  return port.mode === "access" ? port.accessVlan : port.allowedVlans[0]!;
+}
