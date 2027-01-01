@@ -420,6 +420,8 @@ export class NetworkTopology {
 
     const gatewayIface = routerEntry.router.getInterfaces().find((item) => item.name === routerEntry.interfaceName)!;
     const requestVlan = vlanId ?? sourceVlan(sourceLink);
+    const forwardPacket = { protocol: "icmp" as const, sourceIp, destinationIp };
+    if (!routerEntry.router.evaluateAccess(routerEntry.interfaceName, "inbound", forwardPacket).permitted || !routerEntry.router.evaluateAccess(route.egressInterface, "outbound", forwardPacket).permitted) return { reachable: false, destinationIp, reason: "echo-timeout", arpResolved, echoReplies: 0 };
     const request = this.forwardFromSwitch(sourceLink.switchDevice, sourceLink.switchPortId, { sourceMac: source.networkInterface.macAddress, destinationMac: gatewayIface.macAddress, vlanId: requestVlan, payload: `ICMP_ECHO_REQUEST|${sourceIp}|${destinationIp}` });
     if (!request.egressPorts.has(`${routerEntry.switchDevice.id}:${routerEntry.switchPortId}`)) return { reachable: false, destinationIp, reason: "echo-timeout", arpResolved, echoReplies: 0 };
 
@@ -429,6 +431,8 @@ export class NetworkTopology {
 
     const reverseRoute = routerEntry.router.route(sourceIp);
     if (!reverseRoute.reachable || reverseRoute.egressInterface !== routerEntry.interfaceName) return { reachable: false, destinationIp, reason: "echo-timeout", arpResolved, echoReplies: 0 };
+    const reversePacket = { protocol: "icmp" as const, sourceIp: destinationIp, destinationIp: sourceIp };
+    if (!routerEntry.router.evaluateAccess(route.egressInterface, "inbound", reversePacket).permitted || !routerEntry.router.evaluateAccess(routerEntry.interfaceName, "outbound", reversePacket).permitted) return { reachable: false, destinationIp, reason: "echo-timeout", arpResolved, echoReplies: 0 };
     const reply = this.forwardFromSwitch(destinationLink.switchDevice, destinationLink.switchPortId, { sourceMac: destinationMac, destinationMac: egressIface.macAddress, vlanId: route.vlanId ?? sourceVlan(destinationLink), payload: `ICMP_ECHO_REPLY|${destinationIp}|${sourceIp}` });
     if (!reply.egressPorts.has(`${egressEntry.switchDevice.id}:${egressEntry.switchPortId}`)) return { reachable: false, destinationIp, reason: "echo-timeout", arpResolved, echoReplies: 0 };
     const returnFrame = this.forwardFromSwitch(routerEntry.switchDevice, routerEntry.switchPortId, { sourceMac: gatewayIface.macAddress, destinationMac: source.networkInterface.macAddress, vlanId: requestVlan, payload: `ICMP_ECHO_REPLY|${destinationIp}|${sourceIp}` });
