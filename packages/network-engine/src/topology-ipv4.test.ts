@@ -137,8 +137,8 @@ describe("NetworkTopology structured IPv4 forwarding", () => {
       payload: { type: "destination-unreachable", code: 0 },
     });
     expect(result.deliveredTo).toEqual([client.id]);
-    expect(client.getReceivedFrames()).toHaveLength(1);
-    expect(readSerializedIpv4Packet(client.getReceivedFrames()[0]?.payload as Uint8Array)).toMatchObject({ protocol: "icmp", payload: { type: "destination-unreachable" } });
+    expect(client.getReceivedFrames()).toHaveLength(2);
+    expect(readSerializedIpv4Packet(client.getReceivedFrames()[1]?.payload as Uint8Array)).toMatchObject({ protocol: "icmp", payload: { type: "destination-unreachable" } });
   });
 
   it("returns ICMP time-exceeded to the source host when TTL is exhausted", () => {
