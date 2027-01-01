@@ -88,6 +88,37 @@ describe("NetworkTopology structured IPv4 forwarding", () => {
     expect(client.getReceivedFrames()).toHaveLength(0);
   });
 
+  it("reuses host and router ARP entries on subsequent routed packets", () => {
+    const { topology, server } = createRoutedTopology();
+    const first = createIpv4Packet({
+      sourceIp: "192.168.10.10",
+      destinationIp: "192.168.20.20",
+      ttl: 64,
+      identification: 21,
+      protocol: "udp",
+      payload: { sourcePort: 53001, destinationPort: 8080, payload: "first" },
+    });
+    topology.forwardIpv4Packet("r1", "G0/0.10", first);
+    server.clearReceivedFrames();
+
+    const second = createIpv4Packet({
+      sourceIp: "192.168.10.10",
+      destinationIp: "192.168.20.20",
+      ttl: 64,
+      identification: 22,
+      protocol: "udp",
+      payload: { sourcePort: 53001, destinationPort: 8080, payload: "second" },
+    });
+    const result = topology.forwardIpv4Packet("r1", "G0/0.10", second);
+
+    expect(result.arp).toEqual({ ingressResolved: true, egressResolved: true });
+    expect(server.getReceivedFrames()).toHaveLength(1);
+    expect(server.getReceivedFrames()[0]?.payload).toMatchObject({
+      identification: 22,
+      payload: { payload: "second" },
+    });
+  });
+
   it("does not deliver packets rejected by router ACLs", () => {
     const { topology, router, server } = createRoutedTopology();
     const packet = createIpv4Packet({
