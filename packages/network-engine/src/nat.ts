@@ -19,7 +19,7 @@ export interface NatTranslation {
   type: "static" | "pat";
 }
 
-interface PatEntry {
+export interface PatEntry {
   protocol: NatProtocol;
   insideIp: string;
   insidePort: number;
