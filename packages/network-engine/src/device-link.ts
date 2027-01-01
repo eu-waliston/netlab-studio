@@ -22,6 +22,29 @@ export class VirtualPc {
   }
 
   setStatus(status: PortStatus): void { this.networkInterface.status = status; }
+
+  configureIpv4(configuration: { ipAddress: string; subnetMask: string; defaultGateway?: string; dnsServer?: string }): void {
+    if (!isValidIpv4(configuration.ipAddress) || !isValidIpv4(configuration.subnetMask)) {
+      throw new Error("Invalid IPv4 configuration");
+    }
+    if (configuration.defaultGateway !== undefined && !isValidIpv4(configuration.defaultGateway)) {
+      throw new Error("Invalid default gateway");
+    }
+    if (configuration.dnsServer !== undefined && !isValidIpv4(configuration.dnsServer)) {
+      throw new Error("Invalid DNS server");
+    }
+    this.networkInterface.ipAddress = configuration.ipAddress;
+    this.networkInterface.subnetMask = configuration.subnetMask;
+    this.networkInterface.defaultGateway = configuration.defaultGateway;
+    this.networkInterface.dnsServer = configuration.dnsServer;
+  }
+
+  clearIpv4Configuration(): void {
+    this.networkInterface.ipAddress = undefined;
+    this.networkInterface.subnetMask = undefined;
+    this.networkInterface.defaultGateway = undefined;
+    this.networkInterface.dnsServer = undefined;
+  }
   receive(frame: EthernetFrame): void {
     if (this.networkInterface.status === "up") this.receivedFrames.push({ ...frame });
   }
@@ -66,7 +89,15 @@ export class NetworkLink {
   }
 }
 
-export interface PingResult {\n  reachable: boolean;\n  destinationIp: string;\n  reason: "echo-reply" | "host-unreachable" | "arp-failed" | "echo-timeout";\n  arpResolved: boolean;\n  echoReplies: number;\n}\n\nexport interface TransmissionResult {
+export interface PingResult {
+  reachable: boolean;
+  destinationIp: string;
+  reason: "echo-reply" | "host-unreachable" | "arp-failed" | "echo-timeout";
+  arpResolved: boolean;
+  echoReplies: number;
+}
+
+export interface TransmissionResult {
   forwarding: FrameForwardingResult;
   deliveredTo: string[];
 }
@@ -180,7 +211,8 @@ export class NetworkTopology {
     const echoReplies = reply.deliveredTo.includes(sourceDeviceId) ? 1 : 0;
     return { reachable: echoReplies === 1, destinationIp, reason: echoReplies ? "echo-reply" : "echo-timeout", arpResolved, echoReplies };
   }
-\n  getDevices(): VirtualPc[] { return [...this.devices.values()]; }
+
+  getDevices(): VirtualPc[] { return [...this.devices.values()]; }
   getLinks(): LinkSnapshot[] { return [...this.links.values()].map((link) => link.snapshot()); }
 
   private requireDevice(id: string): VirtualPc {
