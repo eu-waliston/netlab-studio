@@ -1,4 +1,4 @@
-import { isInSameSubnet } from "./ipv4.js";
+import { getPrefixLength, isInSameSubnet } from "./ipv4.js";
 export type AclAction = "permit" | "deny";
 export type AclProtocol = "ip" | "icmp" | "tcp" | "udp";
 export type AclDirection = "inbound" | "outbound";
@@ -14,8 +14,14 @@ export class AccessControlList {
   if (this.rules.some((rule) => rule.id === config.id)) throw new Error(`ACL rule ${config.id} already exists`);
   if ((config.sourceNetwork === undefined) !== (config.sourceMask === undefined)) throw new Error("Source network and mask must be provided together");
   if ((config.destinationNetwork === undefined) !== (config.destinationMask === undefined)) throw new Error("Destination network and mask must be provided together");
-  if (config.sourceNetwork !== undefined) isInSameSubnet(config.sourceNetwork, config.sourceNetwork, config.sourceMask!);
-  if (config.destinationNetwork !== undefined) isInSameSubnet(config.destinationNetwork, config.destinationNetwork, config.destinationMask!);
+  if (config.sourceNetwork !== undefined) {
+   getPrefixLength(config.sourceMask!);
+   isInSameSubnet(config.sourceNetwork, config.sourceNetwork, config.sourceMask!);
+  }
+  if (config.destinationNetwork !== undefined) {
+   getPrefixLength(config.destinationMask!);
+   isInSameSubnet(config.destinationNetwork, config.destinationNetwork, config.destinationMask!);
+  }
   for (const port of [config.sourcePort, config.destinationPort]) if (port !== undefined && (!Number.isInteger(port) || port < 1 || port > 65535)) throw new RangeError("ACL ports must be integers between 1 and 65535");
   if ((config.sourcePort !== undefined || config.destinationPort !== undefined) && config.protocol !== "tcp" && config.protocol !== "udp") throw new Error("ACL port matching requires TCP or UDP");
   const rule: AclRule = { ...config, protocol: config.protocol ?? "ip" }; this.rules.push(rule); return { ...rule };
