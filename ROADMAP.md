@@ -19,7 +19,7 @@ Este documento separa o que já existe do que ainda precisa ser construído. O p
 
 ### P0 — Correção e integração do motor
 - [ ] Executar testes, typecheck e build em CI; adicionar workflow GitHub Actions e cobertura mínima.
-- [ ] Integrar o pacote IPv4 estruturado ao caminho Ethernet real: encapsulamento, ARP do próximo salto, fila de saída, switches, roteadores e entrega ao host.
+- [x] Adicionar serialização Ethernet II/802.1Q e ARP Ethernet/IPv4, com validação e testes de ida e volta.\n- [x] Integrar a entrada de frames Ethernet serializados ao caminho de switching da topologia.\n- [ ] Integrar o datagrama IPv4 serializado ao encaminhamento roteado de ponta a ponta, incluindo encapsulamento/decapsulamento automático em cada salto.
 - [ ] Unificar o estado de transporte, NAT, ACL e topologia; evitar APIs paralelas que não participem da simulação real.
 - [ ] Implementar ICMP destination-unreachable e time-exceeded gerados pelo encaminhamento.
 - [ ] Tratar TTL, rotas ausentes, interface down, MTU e falhas de entrega de ponta a ponta.
