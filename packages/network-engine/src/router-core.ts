@@ -145,6 +145,16 @@ export class RouterCore {
     return { ...iface };
   }
 
+  configureInterfaceAddress(name: string, ipAddress: string, subnetMask: string): RouterInterface {
+    const iface = this.requireInterface(name);
+    const network = getIpv4Network(ipAddress, subnetMask);
+    iface.ipAddress = ipAddress;
+    iface.subnetMask = subnetMask;
+    iface.networkAddress = network.networkAddress;
+    iface.prefixLength = network.prefixLength;
+    return { ...iface };
+  }
+
   setInterfaceStatus(name: string, status: PortStatus): RouterInterface {
     const iface = this.requireInterface(name);
     iface.status = status;
