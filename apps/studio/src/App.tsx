@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, type PointerEvent } from "react";
 import { compileTopology, starterTopology, type DeviceKind, type StudioLink, type StudioNode, type TopologyDocument } from "./model";
 
 const palette: Array<{ kind: DeviceKind; label: string; glyph: string }> = [
@@ -79,7 +79,7 @@ export function App() {
       setDocument(parsed); setSelectedId(parsed.nodes[0]?.id ?? null); setNotice("Projeto importado e validado.");
     } catch (error) { setNotice(error instanceof Error ? error.message : "Falha ao importar projeto."); }
   };
-  const pointerDown = (event: React.PointerEvent, node: StudioNode) => {
+  const pointerDown = (event: PointerEvent, node: StudioNode) => {
     if (connectMode) { chooseNode(node.id); return; }
     const board = event.currentTarget.closest(".board")?.getBoundingClientRect();
     if (!board) return;
@@ -146,7 +146,7 @@ export function App() {
               className={`device-node node-${node.kind} ${selectedId === node.id ? "chosen" : ""} ${connectFrom === node.id ? "connect-source" : ""}`}
               style={{ left: node.x, top: node.y }}
               onPointerDown={(event) => pointerDown(event, node)}
-              onClick={() => { if (connectMode) chooseNode(node.id); }}
+              
             >
               <span className="node-glyph">{palette.find((item) => item.kind === node.kind)?.glyph}</span>
               <span className="node-label">{node.name}</span>
