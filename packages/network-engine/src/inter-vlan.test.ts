@@ -35,8 +35,8 @@ describe("Inter-VLAN packet forwarding", () => {
     const { topology, pc1, pc2 } = createInterVlanLab();
     const result = topology.ping(pc1.id, "192.168.20.20");
     expect(result).toMatchObject({ reachable: true, reason: "echo-reply", arpResolved: true, echoReplies: 1 });
-    expect(pc2.getReceivedFrames().some((frame) => frame.payload?.startsWith("ICMP_ECHO_REQUEST"))).toBe(true);
-    expect(pc1.getReceivedFrames().some((frame) => frame.payload?.startsWith("ICMP_ECHO_REPLY"))).toBe(true);
+    expect(pc2.getReceivedFrames().some((frame) => typeof frame.payload === "string" && frame.payload.startsWith("ICMP_ECHO_REQUEST"))).toBe(true);
+    expect(pc1.getReceivedFrames().some((frame) => typeof frame.payload === "string" && frame.payload.startsWith("ICMP_ECHO_REPLY"))).toBe(true);
     expect(pc1.resolveArp("192.168.10.1")).toBe("02:00:00:00:10:01");
   });
 

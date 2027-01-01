@@ -74,8 +74,8 @@ describe("inter-VLAN routing across multiple switches", () => {
       arpResolved: true,
       echoReplies: 1,
     });
-    expect(server.getReceivedFrames().some((frame) => frame.payload?.startsWith("ICMP_ECHO_REQUEST"))).toBe(true);
-    expect(pc.getReceivedFrames().some((frame) => frame.payload?.startsWith("ICMP_ECHO_REPLY"))).toBe(true);
+    expect(server.getReceivedFrames().some((frame) => typeof frame.payload === "string" && frame.payload.startsWith("ICMP_ECHO_REQUEST"))).toBe(true);
+    expect(pc.getReceivedFrames().some((frame) => typeof frame.payload === "string" && frame.payload.startsWith("ICMP_ECHO_REPLY"))).toBe(true);
   });
 
   it("fails when the inter-switch path to the destination VLAN is down", () => {
