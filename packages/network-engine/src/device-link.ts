@@ -303,10 +303,7 @@ export class NetworkTopology {
     if (destination.id === sourceDeviceId) return { reachable: true, destinationIp, reason: "echo-reply", arpResolved: true, echoReplies: 1 };
 
     const sameSubnet = sourceMask ? isSameSubnet(sourceIp, destinationIp, sourceMask) : sourceLink.switchDevice.id === destinationLink.switchDevice.id;
-    if (sameSubnet) {
-      if (sourceLink.switchDevice.id !== destinationLink.switchDevice.id) return { reachable: false, destinationIp, reason: "host-unreachable", arpResolved: false, echoReplies: 0 };
-      return this.pingOnLocalSegment(source, destination, destinationIp, vlanId);
-    }
+    if (sameSubnet) return this.pingOnLocalSegment(source, destination, destinationIp, vlanId);
 
     const gateway = source.networkInterface.defaultGateway;
     if (!gateway) return { reachable: false, destinationIp, reason: "host-unreachable", arpResolved: false, echoReplies: 0 };
