@@ -20,6 +20,7 @@ Este documento separa o que já existe do que ainda precisa ser construído. O p
 ### P0 — Correção e integração do motor
 - [ ] Executar testes, typecheck e build em CI; adicionar workflow GitHub Actions e cobertura mínima.
 - [x] Serializar Ethernet II/802.1Q e ARP Ethernet/IPv4 e validar round-trip.\n- [x] Encapsular e decapsular IPv4 serializado em Ethernet nos limites host/roteador, com ARP binário para resolução do gateway e do host diretamente conectado.\n- [ ] Encaminhar automaticamente datagramas por múltiplos roteadores (next-hop recursivo), com encapsulamento Ethernet independente em cada salto L3.
+- [x] Resolver next-hops estáticos recursivos no RouterCore até uma interface diretamente conectada; o encaminhamento real entre RouterCore e os saltos Ethernet ainda permanece pendente.
 - [ ] Unificar o estado de transporte, NAT, ACL e topologia; evitar APIs paralelas que não participem da simulação real.
 - [x] Implementar ICMP destination-unreachable e time-exceeded gerados pelo encaminhamento.
 - [ ] Tratar TTL, rotas ausentes, interface down, MTU e falhas de entrega de ponta a ponta.
