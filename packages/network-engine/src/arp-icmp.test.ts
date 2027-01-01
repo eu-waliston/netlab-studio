@@ -27,8 +27,8 @@ describe("ARP and ICMP", () => {
     });
     expect(pc1.resolveArp("192.168.10.20")).toBe(pc2.networkInterface.macAddress);
     expect(pc2.resolveArp("192.168.10.10")).toBe(pc1.networkInterface.macAddress);
-    expect(pc2.getReceivedFrames().some((frame) => frame.payload?.startsWith("ICMP_ECHO_REQUEST"))).toBe(true);
-    expect(pc1.getReceivedFrames().some((frame) => frame.payload?.startsWith("ICMP_ECHO_REPLY"))).toBe(true);
+    expect(pc2.getReceivedFrames().some((frame) => typeof frame.payload === "string" && frame.payload.startsWith("ICMP_ECHO_REQUEST"))).toBe(true);
+    expect(pc1.getReceivedFrames().some((frame) => typeof frame.payload === "string" && frame.payload.startsWith("ICMP_ECHO_REPLY"))).toBe(true);
   });
 
   it("reuses the ARP cache on subsequent pings", () => {
