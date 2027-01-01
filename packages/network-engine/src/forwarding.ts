@@ -1,4 +1,4 @@
-import { decrementIpv4Ttl, rewriteIpv4Packet, type Ipv4Packet } from "./packet.js";
+import { decrementIpv4Ttl, rewriteIpv4Packet, type Ipv4Packet, type TcpSegment, type UdpDatagram } from "./packet.js";
 import type { RouterCore } from "./router-core.js";
 import type { AclPacket } from "./acl.js";
 
@@ -14,9 +14,10 @@ export interface StructuredForwardingResult {
 
 /** Applies router ACL, NAT/PAT, route lookup and TTL processing to a typed IPv4 packet. */
 export function forwardStructuredIpv4Packet(router: RouterCore, ingressInterface: string, packet: Ipv4Packet): StructuredForwardingResult {
+  const initialTransport = packet.payload as TcpSegment | UdpDatagram;
   const aclPacket: AclPacket = packet.protocol === "tcp" || packet.protocol === "udp"
     ? { protocol: packet.protocol, sourceIp: packet.sourceIp, destinationIp: packet.destinationIp,
-        sourcePort: packet.payload.sourcePort, destinationPort: packet.payload.destinationPort }
+        sourcePort: initialTransport.sourcePort, destinationPort: initialTransport.destinationPort }
     : { protocol: "icmp", sourceIp: packet.sourceIp, destinationIp: packet.destinationIp };
   if (!router.evaluateAccess(ingressInterface, "inbound", aclPacket).permitted) {
     return { forwarded: false, reason: "acl-denied", ingressInterface, originalPacket: packet, natApplied: false };
@@ -48,10 +49,11 @@ export function forwardStructuredIpv4Packet(router: RouterCore, ingressInterface
     return { forwarded: false, reason: route.reason === "interface-down" ? "interface-down" : "no-route",
       ingressInterface, originalPacket: packet, natApplied };
   }
+  const egressTransport = candidate.payload as TcpSegment | UdpDatagram;
   if (!router.evaluateAccess(route.egressInterface, "outbound", {
     protocol: candidate.protocol, sourceIp: candidate.sourceIp, destinationIp: candidate.destinationIp,
     ...(candidate.protocol === "tcp" || candidate.protocol === "udp"
-      ? { sourcePort: candidate.payload.sourcePort, destinationPort: candidate.payload.destinationPort } : {}),
+      ? { sourcePort: egressTransport.sourcePort, destinationPort: egressTransport.destinationPort } : {}),
   }).permitted) {
     return { forwarded: false, reason: "acl-denied", ingressInterface, egressInterface: route.egressInterface,
       originalPacket: packet, natApplied };
