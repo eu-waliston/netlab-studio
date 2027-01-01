@@ -66,7 +66,7 @@ export class NetworkLink {
   }
 }
 
-export interface TransmissionResult {
+export interface PingResult {\n  reachable: boolean;\n  destinationIp: string;\n  reason: "echo-reply" | "host-unreachable" | "arp-failed" | "echo-timeout";\n  arpResolved: boolean;\n  echoReplies: number;\n}\n\nexport interface TransmissionResult {
   forwarding: FrameForwardingResult;
   deliveredTo: string[];
 }
@@ -138,7 +138,49 @@ export class NetworkTopology {
     return { forwarding, deliveredTo };
   }
 
-  getDevices(): VirtualPc[] { return [...this.devices.values()]; }
+
+  ping(sourceDeviceId: string, destinationIp: string, vlanId?: number): PingResult {
+    if (!isValidIpv4(destinationIp)) throw new Error("Invalid destination IPv4 address");
+    const source = this.requireDevice(sourceDeviceId);
+    const sourceIp = source.networkInterface.ipAddress;
+    if (!sourceIp) throw new Error(`Device ${sourceDeviceId} has no IPv4 address`);
+    const sourceLink = [...this.links.values()].find((candidate) => candidate.device.id === sourceDeviceId);
+    if (!sourceLink || sourceLink.getStatus() !== "up") throw new Error(`Device ${sourceDeviceId} is not connected`);
+
+    let destination = [...this.devices.values()].find((device) => device.networkInterface.ipAddress === destinationIp);
+    if (!destination) return { reachable: false, destinationIp, reason: "host-unreachable", arpResolved: false, echoReplies: 0 };
+
+    const destinationLink = [...this.links.values()].find((candidate) => candidate.device.id === destination!.id);
+    if (!destinationLink || destinationLink.getStatus() !== "up" || destinationLink.switchDevice.id !== sourceLink.switchDevice.id) {
+      return { reachable: false, destinationIp, reason: "host-unreachable", arpResolved: false, echoReplies: 0 };
+    }
+    if (destination.id === sourceDeviceId) {
+      return { reachable: true, destinationIp, reason: "echo-reply", arpResolved: true, echoReplies: 1 };
+    }
+
+    const cachedMac = source.resolveArp(destinationIp);
+    const targetMac = destination.networkInterface.macAddress;
+    let arpResolved = cachedMac === targetMac;
+    if (!arpResolved) {
+      const arpRequest = this.transmit(sourceDeviceId, "ff:ff:ff:ff:ff:ff", `ARP_REQUEST|${sourceIp}|${destinationIp}`, vlanId);
+      if (!arpRequest.deliveredTo.includes(destination.id)) {
+        return { reachable: false, destinationIp, reason: "arp-failed", arpResolved: false, echoReplies: 0 };
+      }
+      this.transmit(destination.id, source.networkInterface.macAddress, `ARP_REPLY|${destinationIp}|${targetMac}`, vlanId);
+      source.cacheArp(destinationIp, targetMac);
+      destination.cacheArp(sourceIp, source.networkInterface.macAddress);
+      arpResolved = true;
+    }
+
+    const request = this.transmit(sourceDeviceId, targetMac, `ICMP_ECHO_REQUEST|${sourceIp}|${destinationIp}`, vlanId);
+    if (!request.deliveredTo.includes(destination.id)) {
+      return { reachable: false, destinationIp, reason: "echo-timeout", arpResolved, echoReplies: 0 };
+    }
+    const reply = this.transmit(destination.id, source.networkInterface.macAddress, `ICMP_ECHO_REPLY|${destinationIp}|${sourceIp}`, vlanId);
+    const echoReplies = reply.deliveredTo.includes(sourceDeviceId) ? 1 : 0;
+    return { reachable: echoReplies === 1, destinationIp, reason: echoReplies ? "echo-reply" : "echo-timeout", arpResolved, echoReplies };
+  }
+\n  getDevices(): VirtualPc[] { return [...this.devices.values()]; }
   getLinks(): LinkSnapshot[] { return [...this.links.values()].map((link) => link.snapshot()); }
 
   private requireDevice(id: string): VirtualPc {
