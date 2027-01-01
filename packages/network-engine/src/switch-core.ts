@@ -1,10 +1,4 @@
-import type {
-  MacAddressEntry,
-  NetworkPort,
-  PortStatus,
-  VirtualSwitchSnapshot,
-  Vlan,
-} from "./types.js";
+import type { MacAddressEntry, NetworkPort, PortStatus, VirtualSwitchSnapshot, Vlan } from "./types.js";
 
 export class SwitchCore {
   private readonly vlans = new Map<number, Vlan>();
@@ -12,40 +6,27 @@ export class SwitchCore {
   private readonly macAddressTable = new Map<string, MacAddressEntry>();
   private hostname: string;
 
-  constructor(
-    readonly id = "switch-1",
-    portCount = 8,
-    hostname = "Switch",
-  ) {
+  constructor(readonly id = "switch-1", portCount = 8, hostname = "Switch") {
     if (!Number.isInteger(portCount) || portCount < 1 || portCount > 256) {
       throw new RangeError("portCount must be an integer between 1 and 256");
     }
-
-    this.hostname = hostname;
+    this.hostname = hostname.trim() || "Switch";
     this.vlans.set(1, { id: 1, name: "default", status: "active" });
-
     for (let index = 1; index <= portCount; index += 1) {
       const name = `GigabitEthernet0/${index}`;
       this.ports.set(name, {
-        id: name,
-        name,
-        mode: "access",
-        accessVlan: 1,
-        allowedVlans: [1],
-        adminStatus: "up",
-        operationalStatus: "down",
+        id: name, name, mode: "access", accessVlan: 1, allowedVlans: [1],
+        adminStatus: "up", operationalStatus: "down",
       });
     }
   }
 
-  getHostname(): string {
-    return this.hostname;
-  }
+  getHostname(): string { return this.hostname; }
 
   setHostname(hostname: string): void {
-    const normalized = hostname.trim();
-    if (!normalized) throw new Error("Hostname cannot be empty");
-    this.hostname = normalized;
+    const value = hostname.trim();
+    if (!value) throw new Error("Hostname cannot be empty");
+    this.hostname = value;
   }
 
   createVlan(id: number, name = `VLAN${id}`): Vlan {
@@ -65,18 +46,12 @@ export class SwitchCore {
   deleteVlan(id: number): void {
     if (id === 1) throw new Error("The default VLAN 1 cannot be deleted");
     this.requireVlan(id);
-
-    const assignedPorts = [...this.ports.values()].filter(
-      (port) => port.accessVlan === id || port.allowedVlans.includes(id),
+    const assigned = [...this.ports.values()].some(
+      (port) => port.mode === "access" ? port.accessVlan === id : port.allowedVlans.includes(id),
     );
-    if (assignedPorts.length > 0) {
-      throw new Error(`VLAN ${id} is assigned to one or more ports`);
-    }
-
+    if (assigned) throw new Error(`VLAN ${id} is assigned to one or more ports`);
     this.vlans.delete(id);
-    for (const [key, entry] of this.macAddressTable) {
-      if (entry.vlanId === id) this.macAddressTable.delete(key);
-    }
+    this.clearMacAddressTable({ vlanId: id });
   }
 
   configureAccessPort(portName: string, vlanId: number): NetworkPort {
@@ -85,44 +60,74 @@ export class SwitchCore {
     port.mode = "access";
     port.accessVlan = vlanId;
     port.allowedVlans = [vlanId];
+    this.clearMacAddressTable({ portId: portName });
     return this.clonePort(port);
   }
 
   configureTrunkPort(portName: string, allowedVlans: number[]): NetworkPort {
     const port = this.requirePort(portName);
     if (allowedVlans.length === 0) throw new Error("A trunk must allow at least one VLAN");
-    const uniqueVlans = [...new Set(allowedVlans)];
-    uniqueVlans.forEach((id) => this.requireVlan(id));
+    const unique = [...new Set(allowedVlans)];
+    unique.forEach((id) => this.requireVlan(id));
     port.mode = "trunk";
-    port.allowedVlans = uniqueVlans.sort((a, b) => a - b);
+    port.allowedVlans = unique.sort((a, b) => a - b);
+    this.clearMacAddressTable({ portId: portName, exceptVlans: port.allowedVlans });
     return this.clonePort(port);
   }
 
   setPortAdminStatus(portName: string, status: PortStatus): NetworkPort {
     const port = this.requirePort(portName);
     port.adminStatus = status;
-    if (status === "down") port.operationalStatus = "down";
+    if (status === "down") {
+      port.operationalStatus = "down";
+      this.clearMacAddressTable({ portId: portName });
+    }
     return this.clonePort(port);
   }
 
   setPortOperationalStatus(portName: string, status: PortStatus): NetworkPort {
     const port = this.requirePort(portName);
     port.operationalStatus = port.adminStatus === "up" ? status : "down";
+    if (port.operationalStatus === "down") this.clearMacAddressTable({ portId: portName });
     return this.clonePort(port);
   }
 
   learnMacAddress(macAddress: string, vlanId: number, portName: string): MacAddressEntry {
     this.requireVlan(vlanId);
-    this.requirePort(portName);
-    const normalizedMac = macAddress.trim().toLowerCase();
-    if (!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(normalizedMac)) {
-      throw new Error("MAC address must use the format xx:xx:xx:xx:xx:xx");
-    }
-
-    const key = `${vlanId}:${normalizedMac}`;
-    const entry = { macAddress: normalizedMac, vlanId, portId: portName, learnedAt: Date.now() };
+    const port = this.requirePort(portName);
+    const mac = this.normalizeMacAddress(macAddress);
+    const carriesVlan = port.mode === "access"
+      ? port.accessVlan === vlanId
+      : port.allowedVlans.includes(vlanId);
+    if (!carriesVlan) throw new Error(`Port ${portName} does not carry VLAN ${vlanId}`);
+    const key = this.macKey(mac, vlanId);
+    const entry: MacAddressEntry = { macAddress: mac, vlanId, portId: portName, learnedAt: Date.now() };
     this.macAddressTable.set(key, entry);
     return { ...entry };
+  }
+
+  lookupMacAddress(macAddress: string, vlanId: number): MacAddressEntry | null {
+    this.requireVlan(vlanId);
+    const entry = this.macAddressTable.get(this.macKey(this.normalizeMacAddress(macAddress), vlanId));
+    return entry ? { ...entry } : null;
+  }
+
+  removeMacAddress(macAddress: string, vlanId: number): boolean {
+    return this.macAddressTable.delete(this.macKey(this.normalizeMacAddress(macAddress), vlanId));
+  }
+
+  clearMacAddressTable(filter: { vlanId?: number; portId?: string; exceptVlans?: number[] } = {}): number {
+    if (filter.vlanId !== undefined) this.requireVlan(filter.vlanId);
+    if (filter.portId !== undefined) this.requirePort(filter.portId);
+    let removed = 0;
+    for (const [key, entry] of this.macAddressTable) {
+      if (filter.vlanId !== undefined && entry.vlanId !== filter.vlanId) continue;
+      if (filter.portId !== undefined && entry.portId !== filter.portId) continue;
+      if (filter.exceptVlans?.includes(entry.vlanId)) continue;
+      this.macAddressTable.delete(key);
+      removed += 1;
+    }
+    return removed;
   }
 
   getVlans(): Vlan[] {
@@ -134,32 +139,34 @@ export class SwitchCore {
   }
 
   getMacAddressTable(): MacAddressEntry[] {
-    return [...this.macAddressTable.values()].map((entry) => ({ ...entry }));
+    return [...this.macAddressTable.values()]
+      .map((entry) => ({ ...entry }))
+      .sort((a, b) => a.vlanId - b.vlanId || a.macAddress.localeCompare(b.macAddress));
   }
 
   snapshot(): VirtualSwitchSnapshot {
-    return {
-      id: this.id,
-      hostname: this.hostname,
-      vlans: this.getVlans(),
-      ports: this.getPorts(),
-      macAddressTable: this.getMacAddressTable(),
-    };
+    return { id: this.id, hostname: this.hostname, vlans: this.getVlans(), ports: this.getPorts(), macAddressTable: this.getMacAddressTable() };
   }
 
   private assertVlanId(id: number): void {
-    if (!Number.isInteger(id) || id < 1 || id > 4094) {
-      throw new RangeError("VLAN ID must be an integer between 1 and 4094");
-    }
+    if (!Number.isInteger(id) || id < 1 || id > 4094) throw new RangeError("VLAN ID must be an integer between 1 and 4094");
   }
 
   private validateVlanName(name: string): string {
-    const normalized = name.trim();
-    if (!normalized || normalized.length > 32) {
-      throw new Error("VLAN name must contain between 1 and 32 characters");
-    }
-    return normalized;
+    const value = name.trim();
+    if (!value || value.length > 32) throw new Error("VLAN name must contain between 1 and 32 characters");
+    return value;
   }
+
+  private normalizeMacAddress(value: string): string {
+    const mac = value.trim().toLowerCase().replaceAll("-", ":");
+    if (!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(mac)) {
+      throw new Error("MAC address must use the format xx:xx:xx:xx:xx:xx");
+    }
+    return mac;
+  }
+
+  private macKey(mac: string, vlanId: number): string { return `${vlanId}:${mac}`; }
 
   private requireVlan(id: number): Vlan {
     const vlan = this.vlans.get(id);
