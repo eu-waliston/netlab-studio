@@ -32,3 +32,37 @@ export interface VirtualSwitchSnapshot {
   ports: NetworkPort[];
   macAddressTable: MacAddressEntry[];
 }
+
+
+export interface EthernetFrame {
+  sourceMac: string;
+  destinationMac: string;
+  /** Required on trunk ingress; optional on access ingress. */
+  vlanId?: number;
+  payload?: string;
+}
+
+export type FrameForwardingReason =
+  | "known-unicast"
+  | "unknown-unicast"
+  | "broadcast"
+  | "multicast"
+  | "same-port"
+  | "no-eligible-egress";
+
+export interface FrameEgress {
+  portId: string;
+  vlanId: number;
+  tagged: boolean;
+}
+
+export interface FrameForwardingResult {
+  switchId: string;
+  ingressPortId: string;
+  vlanId: number;
+  sourceMac: string;
+  destinationMac: string;
+  reason: FrameForwardingReason;
+  learned: boolean;
+  egress: FrameEgress[];
+}
