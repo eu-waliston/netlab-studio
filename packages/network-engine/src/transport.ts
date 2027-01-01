@@ -147,6 +147,17 @@ export class TransportCore {
     if (packet.protocol === "udp") {
       return this.sendUdp(packet.sourceIp, packet.destinationIp, segment.destinationPort, segment.payload, segment.sourcePort);
     }
+    const listenerEndpoint: TransportEndpoint = {
+      ipAddress: packet.destinationIp, port: segment.destinationPort, protocol: "tcp",
+    };
+    const listener = this.tcpListeners.get(endpointKey(listenerEndpoint));
+    if (listener) {
+      const source: TransportEndpoint = {
+        ipAddress: packet.sourceIp, port: segment.sourcePort, protocol: "tcp",
+      };
+      listener.onData(segment.payload, source);
+      return { delivered: true, protocol: "tcp", reason: "delivered", source, destination: listenerEndpoint };
+    }
     const connection = [...this.connections.values()].find((candidate) =>
       candidate.local.ipAddress === packet.destinationIp
       && candidate.local.port === segment.destinationPort
@@ -154,9 +165,13 @@ export class TransportCore {
       && candidate.remote.port === segment.sourcePort
       && candidate.state === "established",
     );
+    const source: TransportEndpoint = {
+      ipAddress: packet.sourceIp, port: segment.sourcePort, protocol: "tcp",
+    };
+    const destination: TransportEndpoint = {
+      ipAddress: packet.destinationIp, port: segment.destinationPort, protocol: "tcp",
+    };
     if (!connection) {
-      const source = { ipAddress: packet.sourceIp, port: segment.sourcePort, protocol: "tcp" as const };
-      const destination = { ipAddress: packet.destinationIp, port: segment.destinationPort, protocol: "tcp" as const };
       return { delivered: false, protocol: "tcp", reason: "connection-not-established", source, destination };
     }
     connection.service.onData(segment.payload, connection.remote);

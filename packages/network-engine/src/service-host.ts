@@ -51,6 +51,29 @@ export class NetworkServiceHost {
     });
   }
 
+  takeHttpResponsePacket(sourceIp: string, sourcePort = 51000, identification = 0): Ipv4Packet | undefined {
+    const key = endpointKey({ ipAddress: sourceIp, port: sourcePort, protocol: "tcp" });
+    const response = this.httpResponses.get(key);
+    this.httpResponses.delete(key);
+    if (!response) return undefined;
+    return createIpv4Packet({
+      sourceIp: this.ipAddress,
+      destinationIp: sourceIp,
+      ttl: 64,
+      identification,
+      protocol: "tcp",
+      payload: {
+        sourcePort: 80,
+        destinationPort: sourcePort,
+        sequenceNumber: 1,
+        acknowledgementNumber: 1,
+        flags: ["ack", "psh"],
+        windowSize: 65535,
+        payload: JSON.stringify(response),
+      },
+    });
+  }
+
   queryDns(sourceIp: string, name: string, type: DnsRecordType = "A"): DnsLookupResult {
     const sourcePort = 53000;
     const source: TransportEndpoint = { ipAddress: sourceIp, port: sourcePort, protocol: "udp" };
