@@ -1,5 +1,5 @@
 import type { VirtualPc } from "./device-link.js";
-import { getIpv4Network, getPrefixLength, ipv4ToNumber, numberToIpv4, isInSameSubnet } from "./ipv4.js";
+import { getIpv4Network, ipv4ToNumber, numberToIpv4, isInSameSubnet } from "./ipv4.js";
 
 export interface DhcpLease {
   deviceId: string;
