@@ -138,7 +138,7 @@ export class NetworkTopology {
     const iface = router.getInterfaces().find((item) => item.name === interfaceName);
     if (!iface) throw new Error(`Router interface ${interfaceName} does not exist`);
     const key = `${switchId}:${switchPortId}`;
-    if (this.portLinks.has(key) || [...this.routerPorts.values()].some((link) => `${link.switchDevice.id}:${link.switchPortId}` === key)) throw new Error(`Switch port ${switchPortId} is already connected`);
+    if (this.portLinks.has(key)) throw new Error(`Switch port ${switchPortId} is already connected`);\n    const existingRouterPort = [...this.routerPorts.values()].filter((link) => `${link.switchDevice.id}:${link.switchPortId}` === key);\n    if (existingRouterPort.some((link) => link.router.id !== routerId || link.switchDevice.id !== switchId)) throw new Error(`Switch port ${switchPortId} is already connected`);
     if ([...this.routerPorts.values()].some((link) => link.router.id === routerId && link.interfaceName === interfaceName)) throw new Error(`Router interface ${interfaceName} is already connected`);
     const port = switchDevice.getPorts().find((item) => item.id === switchPortId);
     if (!port) throw new Error(`Switch port ${switchPortId} does not exist`);
