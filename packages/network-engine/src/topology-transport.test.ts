@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DnsServer, HttpService, NetworkServiceHost, NetworkTopology, RouterCore, SwitchCore, VirtualPc, createIpv4Packet } from "./index.js";
+import { DnsServer, HttpService, NetworkServiceHost, NetworkTopology, RouterCore, SwitchCore, TransportCore, VirtualPc, createIpv4Packet } from "./index.js";
 
 describe("NetworkTopology UDP transport bridge", () => {
   it("delivers a DNS UDP query to a service host across routed VLANs", () => {
@@ -97,11 +97,9 @@ describe("NetworkTopology UDP transport bridge", () => {
     topology.attachTransportHost(server.id, services.transport);
 
     const received: string[] = [];
-    const clientTransport = new (services.transport.constructor as typeof import("./transport.js").TransportCore)();
-    clientTransport.listenTcp("192.168.20.80", 80, () => undefined);
+    const clientTransport = new TransportCore();
+    clientTransport.listenTcp("192.168.20.80", 80, (payload) => received.push(payload));
     const connection = clientTransport.connectTcp("192.168.10.11", "192.168.20.80", 80, 51001);
-    clientTransport.closeListener({ ipAddress: "192.168.20.80", port: 80, protocol: "tcp" });
-    clientTransport.listenTcp("192.168.10.11", 51001, (payload) => received.push(payload));
     topology.attachTransportHost(client.id, clientTransport);
 
     const request = createIpv4Packet({
