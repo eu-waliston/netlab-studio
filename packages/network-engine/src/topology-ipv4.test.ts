@@ -6,6 +6,8 @@ import {
   VirtualPc,
   createIpv4Packet,
   calculatePacketChecksums,
+  readArpPacket,
+  readSerializedIpv4Packet,
 } from "./index.js";
 
 function createRoutedTopology() {
@@ -81,11 +83,8 @@ describe("NetworkTopology structured IPv4 forwarding", () => {
     expect(result.deliveredTo).toEqual([server.id]);
     expect(result.arp).toEqual({ ingressResolved: true, egressResolved: true });
     expect(server.getReceivedFrames()).toHaveLength(2);
-    expect(server.getReceivedFrames()[0]?.payload).toBe("ARP_REQUEST|192.168.20.1|192.168.20.20");
-    expect(server.getReceivedFrames()[1]?.payload).toMatchObject({
-      protocol: "udp",
-      payload: { payload: "hello server" },
-    });
+    expect(readArpPacket(server.getReceivedFrames()[0]?.payload as Uint8Array)).toMatchObject({ operation: "request", senderIp: "192.168.20.1", targetIp: "192.168.20.20" });
+    expect(readSerializedIpv4Packet(server.getReceivedFrames()[1]?.payload as Uint8Array)).toMatchObject({ protocol: "udp", payload: { payload: "hello server" } });
     expect(client.getReceivedFrames()).toHaveLength(0);
   });
 
@@ -114,10 +113,7 @@ describe("NetworkTopology structured IPv4 forwarding", () => {
 
     expect(result.arp).toEqual({ ingressResolved: true, egressResolved: true });
     expect(server.getReceivedFrames()).toHaveLength(1);
-    expect(server.getReceivedFrames()[0]?.payload).toMatchObject({
-      identification: 22,
-      payload: { payload: "second" },
-    });
+    expect(readSerializedIpv4Packet(server.getReceivedFrames()[0]?.payload as Uint8Array)).toMatchObject({ identification: 22, payload: { payload: "second" } });
   });
 
   it("returns ICMP destination-unreachable to the source host when no route exists", () => {
@@ -142,10 +138,7 @@ describe("NetworkTopology structured IPv4 forwarding", () => {
     });
     expect(result.deliveredTo).toEqual([client.id]);
     expect(client.getReceivedFrames()).toHaveLength(1);
-    expect(client.getReceivedFrames()[0]?.payload).toMatchObject({
-      protocol: "icmp",
-      payload: { type: "destination-unreachable" },
-    });
+    expect(readSerializedIpv4Packet(client.getReceivedFrames()[0]?.payload as Uint8Array)).toMatchObject({ protocol: "icmp", payload: { type: "destination-unreachable" } });
   });
 
   it("returns ICMP time-exceeded to the source host when TTL is exhausted", () => {
@@ -168,10 +161,7 @@ describe("NetworkTopology structured IPv4 forwarding", () => {
     });
     expect(result.deliveredTo).toEqual([client.id]);
     expect(client.getReceivedFrames()).toHaveLength(1);
-    expect(client.getReceivedFrames()[0]?.payload).toMatchObject({
-      protocol: "icmp",
-      payload: { type: "time-exceeded", code: 0 },
-    });
+    expect(readSerializedIpv4Packet(client.getReceivedFrames()[0]?.payload as Uint8Array)).toMatchObject({ protocol: "icmp", payload: { type: "time-exceeded", code: 0 } });
   });
 
   it("rejects a packet whose IPv4 header changed after checksum capture", () => {
