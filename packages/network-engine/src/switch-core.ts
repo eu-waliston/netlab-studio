@@ -50,8 +50,8 @@ export class SwitchCore {
       (port) => port.mode === "access" ? port.accessVlan === id : port.allowedVlans.includes(id),
     );
     if (assigned) throw new Error(`VLAN ${id} is assigned to one or more ports`);
-    this.vlans.delete(id);
     this.clearMacAddressTable({ vlanId: id });
+    this.vlans.delete(id);
   }
 
   configureAccessPort(portName: string, vlanId: number): NetworkPort {
