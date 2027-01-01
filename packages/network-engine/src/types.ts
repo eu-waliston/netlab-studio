@@ -1,6 +1,7 @@
 export type VlanStatus = "active" | "suspended";
 export type PortMode = "access" | "trunk";
 export type PortStatus = "up" | "down";
+export type SpanningTreePortState = "forwarding" | "blocking" | "disabled";
 
 export interface Vlan {
   id: number;
@@ -16,6 +17,7 @@ export interface NetworkPort {
   allowedVlans: number[];
   adminStatus: PortStatus;
   operationalStatus: PortStatus;
+  spanningTreeState: SpanningTreePortState;
 }
 
 export interface MacAddressEntry {
