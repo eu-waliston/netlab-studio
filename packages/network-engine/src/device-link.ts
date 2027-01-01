@@ -6,11 +6,15 @@ export interface NetworkInterface {
   name: string;
   macAddress: string;
   ipAddress?: string;
+  subnetMask?: string;
+  defaultGateway?: string;
+  dnsServer?: string;
   status: PortStatus;
 }
 
 export class VirtualPc {
   private readonly receivedFrames: EthernetFrame[] = [];
+  private readonly arpCache = new Map<string, string>();
   readonly networkInterface: NetworkInterface;
 
   constructor(readonly id: string, macAddress: string, ipAddress?: string) {
@@ -50,6 +54,12 @@ export class VirtualPc {
   }
   getReceivedFrames(): EthernetFrame[] { return this.receivedFrames.map((frame) => ({ ...frame })); }
   clearReceivedFrames(): void { this.receivedFrames.length = 0; }
+  cacheArp(ipAddress: string, macAddress: string): void {
+    if (!isValidIpv4(ipAddress)) throw new Error("Invalid ARP IPv4 address");
+    this.arpCache.set(ipAddress, normalizeMac(macAddress));
+  }
+  resolveArp(ipAddress: string): string | undefined { return this.arpCache.get(ipAddress); }
+  clearArpCache(): void { this.arpCache.clear(); }
 }
 
 export interface LinkSnapshot {
