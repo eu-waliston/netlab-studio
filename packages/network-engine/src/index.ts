@@ -6,3 +6,4 @@ export * from "./dhcp.js";
 export * from "./router-core.js";
 export * from "./acl.js";
 export * from "./nat.js";
+export * from "./packet.js";

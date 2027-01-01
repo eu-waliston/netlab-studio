@@ -1,0 +1,135 @@
+import { ipv4ToNumber } from "./ipv4.js";
+
+export type IpProtocol = "icmp" | "tcp" | "udp";
+export type TcpFlag = "syn" | "ack" | "fin" | "rst" | "psh" | "urg";
+
+export interface IcmpMessage {
+  type: "echo-request" | "echo-reply" | "destination-unreachable" | "time-exceeded";
+  identifier?: number;
+  sequence?: number;
+  code?: number;
+  data?: string;
+}
+
+export interface TcpSegment {
+  sourcePort: number;
+  destinationPort: number;
+  sequenceNumber: number;
+  acknowledgementNumber: number;
+  flags: TcpFlag[];
+  windowSize: number;
+  payload: string;
+}
+
+export interface UdpDatagram {
+  sourcePort: number;
+  destinationPort: number;
+  payload: string;
+}
+
+export interface Ipv4Packet {
+  version: 4;
+  sourceIp: string;
+  destinationIp: string;
+  ttl: number;
+  identification: number;
+  protocol: IpProtocol;
+  payload: IcmpMessage | TcpSegment | UdpDatagram;
+}
+
+export type Ipv4PacketConfig = Omit<Ipv4Packet, "version">;
+
+export function createIpv4Packet(config: Ipv4PacketConfig): Ipv4Packet {
+  ipv4ToNumber(config.sourceIp);
+  ipv4ToNumber(config.destinationIp);
+  assertIntegerRange(config.ttl, 1, 255, "IPv4 TTL");
+  assertIntegerRange(config.identification, 0, 65535, "IPv4 identification");
+
+  if (config.protocol === "tcp") validateTcpSegment(config.payload as TcpSegment);
+  else if (config.protocol === "udp") validateUdpDatagram(config.payload as UdpDatagram);
+  else validateIcmpMessage(config.payload as IcmpMessage);
+
+  return {
+    version: 4,
+    sourceIp: config.sourceIp,
+    destinationIp: config.destinationIp,
+    ttl: config.ttl,
+    identification: config.identification,
+    protocol: config.protocol,
+    payload: clonePayload(config.payload),
+  };
+}
+
+/** Returns a new packet as a router would after decrementing TTL. */
+export function decrementIpv4Ttl(packet: Ipv4Packet): Ipv4Packet {
+  if (packet.ttl <= 1) throw new Error("IPv4 TTL expired");
+  return { ...packet, ttl: packet.ttl - 1, payload: clonePayload(packet.payload) };
+}
+
+export function rewriteIpv4Packet(
+  packet: Ipv4Packet,
+  addresses: { sourceIp?: string; destinationIp?: string },
+  ports?: { sourcePort?: number; destinationPort?: number },
+): Ipv4Packet {
+  const sourceIp = addresses.sourceIp ?? packet.sourceIp;
+  const destinationIp = addresses.destinationIp ?? packet.destinationIp;
+  ipv4ToNumber(sourceIp);
+  ipv4ToNumber(destinationIp);
+
+  let payload = clonePayload(packet.payload);
+  if (packet.protocol === "tcp" || packet.protocol === "udp") {
+    const transport = payload as TcpSegment | UdpDatagram;
+    if (ports?.sourcePort !== undefined) assertIntegerRange(ports.sourcePort, 1, 65535, "Source port");
+    if (ports?.destinationPort !== undefined) assertIntegerRange(ports.destinationPort, 1, 65535, "Destination port");
+    payload = {
+      ...transport,
+      ...(ports?.sourcePort === undefined ? {} : { sourcePort: ports.sourcePort }),
+      ...(ports?.destinationPort === undefined ? {} : { destinationPort: ports.destinationPort }),
+    };
+  } else if (ports && (ports.sourcePort !== undefined || ports.destinationPort !== undefined)) {
+    throw new Error("Transport ports can only be rewritten on TCP or UDP packets");
+  }
+
+  return { ...packet, sourceIp, destinationIp, payload };
+}
+
+function validateTcpSegment(segment: TcpSegment): void {
+  validatePorts(segment.sourcePort, segment.destinationPort);
+  assertIntegerRange(segment.sequenceNumber, 0, 0xffffffff, "TCP sequence number");
+  assertIntegerRange(segment.acknowledgementNumber, 0, 0xffffffff, "TCP acknowledgement number");
+  assertIntegerRange(segment.windowSize, 0, 65535, "TCP window size");
+  if (!Array.isArray(segment.flags) || segment.flags.some((flag) => !["syn", "ack", "fin", "rst", "psh", "urg"].includes(flag))) {
+    throw new Error("Invalid TCP flags");
+  }
+  if (typeof segment.payload !== "string") throw new Error("TCP payload must be a string");
+}
+
+function validateUdpDatagram(datagram: UdpDatagram): void {
+  validatePorts(datagram.sourcePort, datagram.destinationPort);
+  if (typeof datagram.payload !== "string") throw new Error("UDP payload must be a string");
+}
+
+function validateIcmpMessage(message: IcmpMessage): void {
+  if (!["echo-request", "echo-reply", "destination-unreachable", "time-exceeded"].includes(message.type)) {
+    throw new Error("Invalid ICMP message type");
+  }
+  for (const value of [message.identifier, message.sequence, message.code]) {
+    if (value !== undefined) assertIntegerRange(value, 0, 65535, "ICMP field");
+  }
+  if (message.data !== undefined && typeof message.data !== "string") throw new Error("ICMP data must be a string");
+}
+
+function validatePorts(sourcePort: number, destinationPort: number): void {
+  assertIntegerRange(sourcePort, 1, 65535, "Source port");
+  assertIntegerRange(destinationPort, 1, 65535, "Destination port");
+}
+
+function assertIntegerRange(value: number, min: number, max: number, label: string): void {
+  if (!Number.isInteger(value) || value < min || value > max) {
+    throw new RangeError(`${label} must be an integer between ${min} and ${max}`);
+  }
+}
+
+function clonePayload<T extends IcmpMessage | TcpSegment | UdpDatagram>(payload: T): T {
+  return { ...payload, ...("flags" in payload ? { flags: [...payload.flags] } : {}) } as T;
+}
