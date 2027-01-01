@@ -1,0 +1,26 @@
+# Structured transport and Layer 3 forwarding
+
+This change adds a deterministic transport/service layer and a structured IPv4 router-forwarding operation.
+
+## TCP and UDP services
+
+- Register TCP and UDP listeners by IPv4 address and port.
+- Reject duplicate listeners for the same protocol/address/port tuple.
+- Deliver UDP datagrams to registered services and report an unavailable destination port.
+- Open deterministic TCP connection records, deliver application payloads on established connections, and close connection records.
+- Allocate ephemeral client ports from a deterministic range.
+
+## Structured IPv4 forwarding
+
+`forwardStructuredIpv4Packet` applies inbound ACL evaluation, optional NAT/PAT translation, route lookup, outbound ACL evaluation, and TTL decrement to an immutable structured IPv4 packet. It returns the selected egress interface and a reason when forwarding is denied.
+
+## Scope and simulator fidelity
+
+This is an educational deterministic model, not a byte-accurate TCP/IP stack. TCP handshake and teardown are modeled as deterministic state transitions; retransmission, congestion control, timers, sequence-window validation, packet loss, and real socket semantics are not implemented. UDP delivery is synchronous and in-memory. Structured router forwarding returns a packet/egress decision; it does not yet serialize Ethernet frames or enqueue the packet into the physical switch-link traversal. NAT/PAT is applied to structured TCP/UDP packets at the router forwarding boundary; ICMP NAT is not supported.
+
+Run:
+
+```bash
+pnpm --filter @netlab/network-engine test
+pnpm --filter @netlab/network-engine typecheck
+```
