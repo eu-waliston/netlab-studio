@@ -2,6 +2,8 @@ import type { EthernetFrame, FrameForwardingResult, PortStatus } from "./types.j
 import { SwitchCore } from "./switch-core.js";
 import { RouterCore } from "./router-core.js";
 import type { NatPacket, NatTranslation } from "./nat.js";
+import type { Ipv4Packet } from "./packet.js";
+import { forwardStructuredIpv4Packet, type StructuredForwardingResult } from "./forwarding.js";
 
 export interface NetworkInterface {
   id: string;
@@ -386,6 +388,119 @@ export class NetworkTopology {
       }
     }
     return { egressPorts, deliveredTo };
+  }
+
+  /**
+   * Sends a structured IPv4 packet through the actual ingress and egress
+   * Ethernet switching paths around a connected router.
+   *
+   * This deterministic host-level model resolves destination hosts from the
+   * topology registry; it does not serialize Ethernet/IP wire bytes.
+   */
+  forwardIpv4Packet(
+    routerId: string,
+    ingressInterfaceName: string,
+    packet: Ipv4Packet,
+  ): { forwarding: StructuredForwardingResult; deliveredTo: string[] } {
+    const router = this.routers.get(routerId);
+    if (!router) throw new Error(`Router ${routerId} does not exist`);
+    const ingress = this.routerPorts.get(`${routerId}:${ingressInterfaceName}`);
+    if (!ingress || ingress.status !== "up") {
+      throw new Error(`Router interface ${ingressInterfaceName} is not connected and up`);
+    }
+    const ingressInterface = router.getInterfaces().find((item) => item.name === ingressInterfaceName);
+    if (!ingressInterface || ingressInterface.status !== "up") {
+      throw new Error(`Router interface ${ingressInterfaceName} is down`);
+    }
+
+    const source = [...this.devices.values()].find(
+      (device) => device.networkInterface.ipAddress === packet.sourceIp,
+    );
+    const sourceLink = source && [...this.links.values()].find(
+      (link) => link.device.id === source.id && link.getStatus() === "up",
+    );
+    if (!source || !sourceLink || source.networkInterface.status !== "up") {
+      throw new Error(`Source host ${packet.sourceIp} is not connected and up`);
+    }
+
+    const ingressVlan = ingressInterface.vlanId ?? sourceVlan(sourceLink);
+    if (sourceLink.switchDevice.id !== ingress.switchDevice.id && !this.hasSwitchPath(sourceLink.switchDevice.id, ingress.switchDevice.id, ingressVlan)) {
+      throw new Error("Source host cannot reach the router ingress VLAN through the switch topology");
+    }
+    const ingressFrame = this.forwardFromSwitch(sourceLink.switchDevice, sourceLink.switchPortId, {
+      sourceMac: source.networkInterface.macAddress,
+      destinationMac: ingressInterface.macAddress,
+      vlanId: ingressVlan,
+      payload: packet,
+    });
+    if (!ingressFrame.egressPorts.has(`${ingress.switchDevice.id}:${ingress.switchPortId}`)) {
+      throw new Error("IPv4 frame did not reach the router ingress interface");
+    }
+
+    const forwarding = forwardStructuredIpv4Packet(router, ingressInterfaceName, packet);
+    if (!forwarding.forwarded || !forwarding.forwardedPacket || !forwarding.egressInterface) {
+      return { forwarding, deliveredTo: [] };
+    }
+
+    const egress = this.routerPorts.get(`${routerId}:${forwarding.egressInterface}`);
+    if (!egress || egress.status !== "up") {
+      throw new Error(`Router egress interface ${forwarding.egressInterface} is not connected and up`);
+    }
+    const egressInterface = router.getInterfaces().find((item) => item.name === forwarding.egressInterface);
+    if (!egressInterface || egressInterface.status !== "up") {
+      throw new Error(`Router egress interface ${forwarding.egressInterface} is down`);
+    }
+
+    const destination = [...this.devices.values()].find(
+      (device) => device.networkInterface.ipAddress === forwarding.forwardedPacket!.destinationIp,
+    );
+    const destinationLink = destination && [...this.links.values()].find(
+      (link) => link.device.id === destination.id && link.getStatus() === "up",
+    );
+    if (!destination || !destinationLink || destination.networkInterface.status !== "up") {
+      return {
+        forwarding: { ...forwarding, forwarded: false, reason: "no-route", forwardedPacket: undefined },
+        deliveredTo: [],
+      };
+    }
+    const egressVlan = egressInterface.vlanId ?? sourceVlan(destinationLink);
+    if (destinationLink.switchDevice.id !== egress.switchDevice.id && !this.hasSwitchPath(egress.switchDevice.id, destinationLink.switchDevice.id, egressVlan)) {
+      return {
+        forwarding: { ...forwarding, forwarded: false, reason: "no-route", forwardedPacket: undefined },
+        deliveredTo: [],
+      };
+    }
+
+    const egressFrame = this.forwardFromSwitch(egress.switchDevice, egress.switchPortId, {
+      sourceMac: egressInterface.macAddress,
+      destinationMac: destination.networkInterface.macAddress,
+      vlanId: egressVlan,
+      payload: forwarding.forwardedPacket,
+    });
+    return { forwarding, deliveredTo: egressFrame.deliveredTo.has(destination.id) ? [destination.id] : [] };
+  }
+
+  private hasSwitchPath(startSwitchId: string, destinationSwitchId: string, vlanId: number): boolean {
+    if (startSwitchId === destinationSwitchId) return true;
+    const visited = new Set<string>([startSwitchId]);
+    const queue = [startSwitchId];
+    while (queue.length > 0) {
+      const currentId = queue.shift()!;
+      for (const link of this.switchLinks.values()) {
+        if (link.status !== "up") continue;
+        const firstPort = link.firstSwitch.getPorts().find((port) => port.id === link.firstPortId);
+        const secondPort = link.secondSwitch.getPorts().find((port) => port.id === link.secondPortId);
+        if (!firstPort?.allowedVlans.includes(vlanId) || !secondPort?.allowedVlans.includes(vlanId)) continue;
+        const nextId = link.firstSwitch.id === currentId
+          ? link.secondSwitch.id
+          : link.secondSwitch.id === currentId ? link.firstSwitch.id : undefined;
+        if (!nextId || visited.has(nextId)) continue;
+        if (nextId === destinationSwitchId) return true;
+        visited.add(nextId);
+        queue.push(nextId);
+      }
+    }
+    return false;
   }
 
   /** Routes a TCP/UDP packet through a connected router and applies NAT at the routed boundary. */
