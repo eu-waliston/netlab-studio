@@ -1,4 +1,3 @@
-import type { NetworkTopology } from "./device-link.js";
 import { SwitchCore } from "./switch-core.js";
 
 export type CliMode = "user" | "privileged" | "global-config" | "vlan-config" | "interface-config";
@@ -12,9 +11,8 @@ export class SwitchCli {
   private mode: CliMode = "user";
   private selectedVlan?: number;
   private selectedInterface?: string;
-  private hostnameOverride?: string;
 
-  constructor(readonly device: SwitchCore, readonly topology?: NetworkTopology) {}
+  constructor(readonly device: SwitchCore) {}
 
   execute(input: string): CliResult {
     const command = input.trim();
@@ -52,7 +50,7 @@ export class SwitchCli {
       this.selectedInterface = name; this.mode = "interface-config"; return this.result("");
     }
     const hostname = /^hostname\s+(\S+)$/i.exec(command);
-    if (hostname) { this.device.setHostname(hostname[1]!); this.hostnameOverride = hostname[1]; return this.result(""); }
+    if (hostname) { this.device.setHostname(hostname[1]!); return this.result(""); }
     return this.result("% Invalid configuration command");
   }
   private configureVlan(command: string): CliResult {
