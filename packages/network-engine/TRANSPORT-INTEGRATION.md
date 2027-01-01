@@ -27,4 +27,8 @@ pnpm --filter @netlab/network-engine typecheck
 ## DNS and HTTP application bindings
 
 `NetworkServiceHost` binds `DnsServer` to UDP/53 and `HttpService` to TCP/80 through `TransportCore`. DNS queries and HTTP requests use structured JSON application payloads, and the host returns the existing service result types. This is an in-memory transport integration slice: it does not yet inject application packets into `NetworkTopology` or traverse Ethernet switches and routers. That topology-to-host transport bridge remains a separate integration step.
+## UDP delivery through NetworkTopology
 
+`NetworkTopology.attachTransportHost(deviceId, transport)` associates a connected virtual host with its `TransportCore`. After a structured UDP packet has passed router forwarding, ARP resolution, and Ethernet switching and is delivered to that destination host, the topology dispatches it to the attached transport service. The forwarding result includes the transport delivery status when a host transport is attached. This enables DNS/UDP requests to reach a `NetworkServiceHost` through the simulated routed topology.
+
+TCP application dispatch and reverse-path response delivery are not included in this slice. The model still uses structured in-memory packets rather than serialized wire bytes.

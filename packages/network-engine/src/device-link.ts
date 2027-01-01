@@ -4,6 +4,7 @@ import { RouterCore } from "./router-core.js";
 import type { NatPacket, NatTranslation } from "./nat.js";
 import type { Ipv4Packet } from "./packet.js";
 import { forwardStructuredIpv4Packet, type StructuredForwardingResult } from "./forwarding.js";
+import type { TransportCore, TransportResult } from "./transport.js";
 
 export interface NetworkInterface {
   id: string;
@@ -144,6 +145,7 @@ export class NetworkTopology {
   private readonly routers = new Map<string, RouterCore>();
   private readonly routerPorts = new Map<string, { router: RouterCore; interfaceName: string; switchDevice: SwitchCore; switchPortId: string; status: PortStatus }>();
   private readonly routerArpCache = new Map<string, string>();
+  private readonly transportHosts = new Map<string, TransportCore>();
 
   addSwitch(device: SwitchCore): void {
     if (this.switches.has(device.id)) throw new Error(`Switch ${device.id} already exists`);
@@ -280,6 +282,15 @@ export class NetworkTopology {
     }
   }
 
+  attachTransportHost(deviceId: string, transport: TransportCore): void {
+    this.requireDevice(deviceId);
+    this.transportHosts.set(deviceId, transport);
+  }
+
+  detachTransportHost(deviceId: string): boolean {
+    return this.transportHosts.delete(deviceId);
+  }
+
   addDevice(device: VirtualPc): void {
     if (this.devices.has(device.id)) throw new Error(`Device ${device.id} already exists`);
     this.devices.set(device.id, device);
@@ -402,7 +413,7 @@ export class NetworkTopology {
     routerId: string,
     ingressInterfaceName: string,
     packet: Ipv4Packet,
-  ): { forwarding: StructuredForwardingResult; deliveredTo: string[]; arp?: { ingressResolved: boolean; egressResolved: boolean } } {
+  ): { forwarding: StructuredForwardingResult; deliveredTo: string[]; arp?: { ingressResolved: boolean; egressResolved: boolean }; transport?: TransportResult } {
     const router = this.routers.get(routerId);
     if (!router) throw new Error(`Router ${routerId} does not exist`);
     const ingress = this.routerPorts.get(`${routerId}:${ingressInterfaceName}`);
@@ -520,10 +531,16 @@ export class NetworkTopology {
       vlanId: egressVlan,
       payload: forwarding.forwardedPacket,
     });
+    const deliveredTo = egressFrame.deliveredTo.has(destination.id) ? [destination.id] : [];
+    const transportHost = this.transportHosts.get(destination.id);
+    const transport = deliveredTo.length === 1 && transportHost && forwarding.forwardedPacket.protocol === "udp"
+      ? transportHost.deliverPacket(forwarding.forwardedPacket)
+      : undefined;
     return {
       forwarding,
-      deliveredTo: egressFrame.deliveredTo.has(destination.id) ? [destination.id] : [],
+      deliveredTo,
       arp: { ingressResolved: ingressArpResolved, egressResolved: egressArpResolved },
+      ...(transport ? { transport } : {}),
     };
   }
 
