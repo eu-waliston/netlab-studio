@@ -1,0 +1,81 @@
+import { DnsServer, HttpService, type DnsLookupResult, type DnsRecordType, type HttpRequest, type HttpResponse } from "./services.js";
+import { TransportCore, type TransportEndpoint } from "./transport.js";
+
+/**
+ * Binds the in-memory DNS and HTTP application services to the deterministic
+ * host transport model. This models DNS over UDP/53 and HTTP over TCP/80.
+ * It does not bypass or claim to traverse NetworkTopology Ethernet links.
+ */
+export class NetworkServiceHost {
+  private readonly dnsResponses = new Map<string, DnsLookupResult>();
+  private readonly httpResponses = new Map<string, HttpResponse>();
+
+  constructor(
+    readonly ipAddress: string,
+    readonly dns: DnsServer,
+    readonly http: HttpService,
+    readonly transport: TransportCore = new TransportCore(),
+  ) {
+    this.transport.listenUdp(ipAddress, 53, (payload, source) => {
+      const query = parseDnsQuery(payload);
+      this.dnsResponses.set(endpointKey(source), this.dns.resolve(query.name, query.type));
+    });
+    this.transport.listenTcp(ipAddress, 80, (payload, source) => {
+      const request = parseHttpRequest(payload);
+      this.httpResponses.set(endpointKey(source), this.http.handle(request));
+    });
+  }
+
+  queryDns(sourceIp: string, name: string, type: DnsRecordType = "A"): DnsLookupResult {
+    const sourcePort = 53000;
+    const source: TransportEndpoint = { ipAddress: sourceIp, port: sourcePort, protocol: "udp" };
+    const key = endpointKey(source);
+    this.dnsResponses.delete(key);
+    const result = this.transport.sendUdp(sourceIp, this.ipAddress, 53, JSON.stringify({ name, type }), sourcePort);
+    if (!result.delivered) throw new Error(`DNS request failed: ${result.reason}`);
+    const response = this.dnsResponses.get(key);
+    this.dnsResponses.delete(key);
+    if (!response) throw new Error("DNS server did not produce a response");
+    return response;
+  }
+
+  requestHttp(sourceIp: string, request: HttpRequest, sourcePort = 51000): HttpResponse {
+    const connection = this.transport.connectTcp(sourceIp, this.ipAddress, 80, sourcePort);
+    this.httpResponses.delete(endpointKey(connection.local));
+    const sent = this.transport.sendTcp(connection.id, JSON.stringify(request));
+    if (!sent.delivered) throw new Error(`HTTP request failed: ${sent.reason}`);
+    const response = this.httpResponses.get(endpointKey(connection.local));
+    this.httpResponses.delete(endpointKey(connection.local));
+    this.transport.closeTcp(connection.id);
+    if (!response) throw new Error("HTTP server did not produce a response");
+    return response;
+  }
+}
+
+function endpointKey(endpoint: TransportEndpoint): string {
+  return `${endpoint.protocol}|${endpoint.ipAddress}|${endpoint.port}`;
+}
+
+function parseDnsQuery(payload: string): { name: string; type: DnsRecordType } {
+  const value: unknown = JSON.parse(payload);
+  if (!value || typeof value !== "object") throw new Error("Invalid DNS query");
+  const query = value as Record<string, unknown>;
+  if (typeof query.name !== "string" || !["A", "AAAA", "CNAME"].includes(String(query.type))) {
+    throw new Error("Invalid DNS query");
+  }
+  return { name: query.name, type: query.type as DnsRecordType };
+}
+
+function parseHttpRequest(payload: string): HttpRequest {
+  const value: unknown = JSON.parse(payload);
+  if (!value || typeof value !== "object") throw new Error("Invalid HTTP request");
+  const request = value as Record<string, unknown>;
+  if (!["GET", "POST", "PUT", "PATCH", "DELETE"].includes(String(request.method)) || typeof request.path !== "string") {
+    throw new Error("Invalid HTTP request");
+  }
+  if (request.headers !== undefined && (!request.headers || typeof request.headers !== "object" || Array.isArray(request.headers))) {
+    throw new Error("Invalid HTTP headers");
+  }
+  if (request.body !== undefined && typeof request.body !== "string") throw new Error("Invalid HTTP body");
+  return request as unknown as HttpRequest;
+}

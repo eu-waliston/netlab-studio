@@ -44,7 +44,7 @@ interface TcpConnection extends TcpConnectionSnapshot {
 
 function validateEndpoint(endpoint: TransportEndpoint): void {
   const parts = endpoint.ipAddress.split(".");
-  if (parts.length !== 4 || parts.some((part) => !/^\\d{1,3}$/.test(part) || Number(part) > 255)) {
+  if (parts.length !== 4 || parts.some((part) => !/^\d{1,3}$/.test(part) || Number(part) > 255)) {
     throw new Error("Invalid transport IPv4 address");
   }
   if (!Number.isInteger(endpoint.port) || endpoint.port < 1 || endpoint.port > 65535) {

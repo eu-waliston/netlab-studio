@@ -24,3 +24,7 @@ Run:
 pnpm --filter @netlab/network-engine test
 pnpm --filter @netlab/network-engine typecheck
 ```
+## DNS and HTTP application bindings
+
+`NetworkServiceHost` binds `DnsServer` to UDP/53 and `HttpService` to TCP/80 through `TransportCore`. DNS queries and HTTP requests use structured JSON application payloads, and the host returns the existing service result types. This is an in-memory transport integration slice: it does not yet inject application packets into `NetworkTopology` or traverse Ethernet switches and routers. That topology-to-host transport bridge remains a separate integration step.
+
