@@ -1,6 +1,7 @@
 import type { EthernetFrame, FrameForwardingResult, PortStatus } from "./types.js";
 import { SwitchCore } from "./switch-core.js";
 import { RouterCore } from "./router-core.js";
+import type { NatPacket, NatTranslation } from "./nat.js";
 
 export interface NetworkInterface {
   id: string;
@@ -120,6 +121,15 @@ export interface PingResult {
 export interface TransmissionResult {
   forwarding: FrameForwardingResult;
   deliveredTo: string[];
+}
+
+export interface NatForwardingResult {
+  routerId: string;
+  direction: "outbound" | "inbound";
+  ingressInterface: string;
+  egressInterface: string;
+  originalPacket: NatPacket;
+  translatedPacket: NatTranslation;
 }
 
 export class NetworkTopology {
@@ -376,6 +386,46 @@ export class NetworkTopology {
       }
     }
     return { egressPorts, deliveredTo };
+  }
+
+  /** Routes a TCP/UDP packet through a connected router and applies NAT at the routed boundary. */
+  forwardNatPacket(routerId: string, ingressInterfaceName: string, packet: NatPacket): NatForwardingResult {
+    const router = this.routers.get(routerId);
+    if (!router) throw new Error(`Router ${routerId} does not exist`);
+    const ingress = this.routerPorts.get(`${routerId}:${ingressInterfaceName}`);
+    if (!ingress || ingress.status !== "up") throw new Error(`Router interface ${ingressInterfaceName} is not connected and up`);
+    const ingressRole = router.getNatInterfaceRoles().find((entry) => entry.interfaceName === ingressInterfaceName)?.role;
+    if (!ingressRole) throw new Error(`NAT role is not configured on interface ${ingressInterfaceName}`);
+
+    const direction = ingressRole === "inside" ? "outbound" : "inbound";
+    const aclPacket = { protocol: packet.protocol, sourceIp: packet.sourceIp, destinationIp: packet.destinationIp, sourcePort: packet.sourcePort, destinationPort: packet.destinationPort };
+    if (!router.evaluateAccess(ingressInterfaceName, "inbound", aclPacket).permitted) throw new Error("NAT packet denied by ingress ACL");
+
+    const translatedPacket = direction === "outbound"
+      ? router.translateNatOutbound(packet)
+      : router.translateNatInbound(packet);
+    if (!translatedPacket) throw new Error("No matching inbound NAT translation");
+
+    const route = router.route(translatedPacket.destinationIp);
+    if (!route.reachable || !route.egressInterface) throw new Error("No route to translated NAT destination");
+    const egress = this.routerPorts.get(`${routerId}:${route.egressInterface}`);
+    if (!egress || egress.status !== "up") throw new Error(`Router egress interface ${route.egressInterface} is not connected and up`);
+    const expectedRole = direction === "outbound" ? "outside" : "inside";
+    const egressRole = router.getNatInterfaceRoles().find((entry) => entry.interfaceName === route.egressInterface)?.role;
+    if (egressRole !== expectedRole) throw new Error(`NAT route must exit through an interface configured as ${expectedRole}`);
+    if (!router.evaluateAccess(route.egressInterface, "outbound", {
+      protocol: translatedPacket.protocol,
+      sourceIp: translatedPacket.sourceIp,
+      destinationIp: translatedPacket.destinationIp,
+      sourcePort: translatedPacket.sourcePort,
+      destinationPort: translatedPacket.destinationPort,
+    }).permitted) throw new Error("NAT packet denied by egress ACL");
+
+    return {
+      routerId, direction, ingressInterface: ingressInterfaceName,
+      egressInterface: route.egressInterface, originalPacket: { ...packet },
+      translatedPacket: { ...translatedPacket },
+    };
   }
 
   ping(sourceDeviceId: string, destinationIp: string, vlanId?: number): PingResult {
