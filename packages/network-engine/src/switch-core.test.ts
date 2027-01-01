@@ -83,3 +83,81 @@ describe("SwitchCore", () => {
     expect(device.getMacAddressTable()).toHaveLength(0);
   });
 });
+
+
+describe("Ethernet frame forwarding", () => {
+  const up = (device: SwitchCore, ...ports: string[]) => {
+    for (const port of ports) device.setPortOperationalStatus(port, "up");
+  };
+
+  it("learns the source MAC and floods unknown unicast only inside its VLAN", () => {
+    const device = new SwitchCore();
+    device.createVlan(10);
+    device.configureAccessPort("GigabitEthernet0/2", 10);
+    device.configureAccessPort("GigabitEthernet0/3", 10);
+    up(device, "GigabitEthernet0/1", "GigabitEthernet0/2", "GigabitEthernet0/3");
+    const result = device.forwardFrame("GigabitEthernet0/2", {
+      sourceMac: "00:00:00:00:00:02",
+      destinationMac: "00:00:00:00:00:99",
+    });
+    expect(result.reason).toBe("unknown-unicast");
+    expect(result.egress.map((port) => port.portId)).toEqual(["GigabitEthernet0/3"]);
+    expect(device.lookupMacAddress("00:00:00:00:00:02", 10)?.portId).toBe("GigabitEthernet0/2");
+  });
+
+  it("forwards known unicast to the learned port only", () => {
+    const device = new SwitchCore();
+    up(device, "GigabitEthernet0/1", "GigabitEthernet0/2", "GigabitEthernet0/3");
+    device.learnMacAddress("00:00:00:00:00:02", 1, "GigabitEthernet0/2");
+    const result = device.forwardFrame("GigabitEthernet0/1", {
+      sourceMac: "00:00:00:00:00:01",
+      destinationMac: "00:00:00:00:00:02",
+    });
+    expect(result.reason).toBe("known-unicast");
+    expect(result.egress.map((port) => port.portId)).toEqual(["GigabitEthernet0/2"]);
+  });
+
+  it("floods broadcast frames to eligible ports and marks trunk egress as tagged", () => {
+    const device = new SwitchCore();
+    device.createVlan(20);
+    device.configureTrunkPort("GigabitEthernet0/3", [1, 20]);
+    up(device, "GigabitEthernet0/1", "GigabitEthernet0/2", "GigabitEthernet0/3");
+    const result = device.forwardFrame("GigabitEthernet0/1", {
+      sourceMac: "00:00:00:00:00:01",
+      destinationMac: "ff:ff:ff:ff:ff:ff",
+    });
+    expect(result.reason).toBe("broadcast");
+    expect(result.egress).toEqual([
+      { portId: "GigabitEthernet0/2", vlanId: 1, tagged: false },
+      { portId: "GigabitEthernet0/3", vlanId: 1, tagged: true },
+    ]);
+  });
+
+  it("requires and validates VLAN tags on trunk ingress", () => {
+    const device = new SwitchCore();
+    device.createVlan(20);
+    device.configureTrunkPort("GigabitEthernet0/1", [20]);
+    up(device, "GigabitEthernet0/1");
+    expect(() => device.forwardFrame("GigabitEthernet0/1", {
+      sourceMac: "00:00:00:00:00:01",
+      destinationMac: "00:00:00:00:00:02",
+    })).toThrow("VLAN ID is required");
+    expect(() => device.forwardFrame("GigabitEthernet0/1", {
+      sourceMac: "00:00:00:00:00:01",
+      destinationMac: "00:00:00:00:00:02",
+      vlanId: 1,
+    })).toThrow("does not allow VLAN 1");
+  });
+
+  it("drops frames when the known destination is on the ingress port", () => {
+    const device = new SwitchCore();
+    up(device, "GigabitEthernet0/1");
+    device.learnMacAddress("00:00:00:00:00:02", 1, "GigabitEthernet0/1");
+    const result = device.forwardFrame("GigabitEthernet0/1", {
+      sourceMac: "00:00:00:00:00:01",
+      destinationMac: "00:00:00:00:00:02",
+    });
+    expect(result.reason).toBe("same-port");
+    expect(result.egress).toHaveLength(0);
+  });
+});
