@@ -165,8 +165,9 @@ export class RouterCore {
     const network = getIpv4Network(config.networkAddress, config.subnetMask);
     const iface = this.requireInterface(config.interfaceName);
     ipv4ToNumber(config.nextHop);
-    if (!isInSameSubnet(config.nextHop, iface.ipAddress, iface.subnetMask)) {
-      throw new Error("Static route next hop must be reachable through the selected interface");
+    const nextHopRoute = this.route(config.nextHop);
+    if (!nextHopRoute.reachable) {
+      throw new Error("Static route next hop must resolve through an existing route");
     }
     const existing = this.staticRoutes.find((route) =>
       route.networkAddress === network.networkAddress && route.prefixLength === network.prefixLength,
@@ -200,6 +201,10 @@ export class RouterCore {
   }
 
   route(destinationIp: string): RouteDecision {
+    return this.resolveRoute(destinationIp, new Set<string>());
+  }
+
+  private resolveRoute(destinationIp: string, visitedRoutes: Set<string>): RouteDecision {
     ipv4ToNumber(destinationIp);
     const candidates: RouteEntry[] = [];
     for (const iface of this.interfaces.values()) {
@@ -220,18 +225,35 @@ export class RouterCore {
     candidates.sort((a, b) => b.prefixLength - a.prefixLength || a.administrativeDistance - b.administrativeDistance);
     const selected = candidates[0];
     if (!selected) return { reachable: false, destinationIp, reason: "no-route" };
-    const iface = this.requireInterface(selected.interfaceName);
-    if (iface.status !== "up") {
-      return { reachable: false, destinationIp, egressInterface: iface.name, reason: "interface-down" };
+
+    if (selected.source === "connected") {
+      const iface = this.requireInterface(selected.interfaceName);
+      if (iface.status !== "up") return { reachable: false, destinationIp, egressInterface: iface.name, reason: "interface-down" };
+      return {
+        reachable: true, destinationIp, egressInterface: iface.name,
+        ...(iface.vlanId === undefined ? {} : { vlanId: iface.vlanId }),
+        nextHopIp: destinationIp, routeSource: "connected", reason: "connected",
+      };
+    }
+
+    const routeKey = `${selected.networkAddress}/${selected.prefixLength}`;
+    if (visitedRoutes.has(routeKey) || !selected.nextHop) {
+      return { reachable: false, destinationIp, reason: "no-route" };
+    }
+    const nextVisited = new Set(visitedRoutes);
+    nextVisited.add(routeKey);
+    const resolvedNextHop = this.resolveRoute(selected.nextHop, nextVisited);
+    if (!resolvedNextHop.reachable || !resolvedNextHop.egressInterface || !resolvedNextHop.nextHopIp) {
+      return { reachable: false, destinationIp, reason: resolvedNextHop.reason === "interface-down" ? "interface-down" : "no-route" };
     }
     return {
       reachable: true,
       destinationIp,
-      egressInterface: iface.name,
-      ...(iface.vlanId === undefined ? {} : { vlanId: iface.vlanId }),
-      nextHopIp: selected.source === "connected" ? destinationIp : selected.nextHop,
-      routeSource: selected.source,
-      reason: selected.source === "connected" ? "connected" : "static-route",
+      egressInterface: resolvedNextHop.egressInterface,
+      ...(resolvedNextHop.vlanId === undefined ? {} : { vlanId: resolvedNextHop.vlanId }),
+      nextHopIp: resolvedNextHop.nextHopIp,
+      routeSource: "static",
+      reason: "static-route",
     };
   }
 
