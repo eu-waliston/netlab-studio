@@ -32,3 +32,6 @@ pnpm --filter @netlab/network-engine typecheck
 `NetworkTopology.attachTransportHost(deviceId, transport)` associates a connected virtual host with its `TransportCore`. After a structured UDP packet has passed router forwarding, ARP resolution, and Ethernet switching and is delivered to that destination host, the topology dispatches it to the attached transport service. The forwarding result includes the transport delivery status when a host transport is attached. This enables DNS/UDP requests to reach a `NetworkServiceHost` through the simulated routed topology.
 
 TCP application dispatch and reverse-path response delivery are not included in this slice. The model still uses structured in-memory packets rather than serialized wire bytes.
+## DNS UDP response path
+
+`NetworkServiceHost.takeDnsResponsePacket(sourceIp, sourcePort, identification)` converts a queued DNS lookup result into a structured UDP/IPv4 response packet (server port 53 to the client's original source port). The caller can pass that packet back through `NetworkTopology.forwardIpv4Packet` using the server-side router ingress interface. The response then traverses the routed Ethernet topology and is delivered to the original client host. This models the request and response paths explicitly; DNS response generation is not yet automatic.
