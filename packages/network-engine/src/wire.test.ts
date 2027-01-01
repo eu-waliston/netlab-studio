@@ -15,7 +15,7 @@ describe("IPv4 wire serialization", () => {
     }),
     createIpv4Packet({
       sourceIp: "192.0.2.10", destinationIp: "198.51.100.20", ttl: 64, identification: 13,
-      protocol: "icmp", payload: { type: "echo-request", identifier: 9, sequence: 1, data: "ping" },
+      protocol: "icmp", payload: { type: "echo-request", code: 0, identifier: 9, sequence: 1, data: "ping" },
     }),
   ];
 
