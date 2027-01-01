@@ -1,10 +1,11 @@
-import type { EthernetFrame, FrameForwardingResult, MacAddressEntry, NetworkPort, PortStatus, VirtualSwitchSnapshot, Vlan } from "./types.js";
+import type { EthernetFrame, FrameForwardingResult, MacAddressEntry, NetworkPort, PortStatus, SpanningTreePortState, VirtualSwitchSnapshot, Vlan } from "./types.js";
 
 export class SwitchCore {
   private readonly vlans = new Map<number, Vlan>();
   private readonly ports = new Map<string, NetworkPort>();
   private readonly macAddressTable = new Map<string, MacAddressEntry>();
   private hostname: string;
+  private bridgePriority = 32768;
 
   constructor(readonly id = "switch-1", portCount = 8, hostname = "Switch") {
     if (!Number.isInteger(portCount) || portCount < 1 || portCount > 256) {
@@ -16,12 +17,28 @@ export class SwitchCore {
       const name = `GigabitEthernet0/${index}`;
       this.ports.set(name, {
         id: name, name, mode: "access", accessVlan: 1, allowedVlans: [1],
-        adminStatus: "up", operationalStatus: "down",
+        adminStatus: "up", operationalStatus: "down", spanningTreeState: "forwarding",
       });
     }
   }
 
   getHostname(): string { return this.hostname; }
+
+  getBridgePriority(): number { return this.bridgePriority; }
+
+  setBridgePriority(priority: number): void {
+    if (!Number.isInteger(priority) || priority < 0 || priority > 61440 || priority % 4096 !== 0) {
+      throw new RangeError("Bridge priority must be a multiple of 4096 between 0 and 61440");
+    }
+    this.bridgePriority = priority;
+  }
+
+  setSpanningTreeState(portName: string, state: SpanningTreePortState): NetworkPort {
+    const port = this.requirePort(portName);
+    port.spanningTreeState = state;
+    if (state !== "forwarding") this.clearMacAddressTable({ portId: portName });
+    return this.clonePort(port);
+  }
 
   setHostname(hostname: string): void {
     const value = hostname.trim();
@@ -133,7 +150,7 @@ export class SwitchCore {
 
   forwardFrame(ingressPortName: string, frame: EthernetFrame): FrameForwardingResult {
     const ingress = this.requirePort(ingressPortName);
-    if (ingress.adminStatus !== "up" || ingress.operationalStatus !== "up") {
+    if (ingress.adminStatus !== "up" || ingress.operationalStatus !== "up" || ingress.spanningTreeState !== "forwarding") {
       throw new Error(`Ingress port ${ingressPortName} is down`);
     }
 
@@ -175,7 +192,7 @@ export class SwitchCore {
     }
 
     const egress = candidates
-      .filter((port) => port.adminStatus === "up" && port.operationalStatus === "up")
+      .filter((port) => port.adminStatus === "up" && port.operationalStatus === "up" && port.spanningTreeState === "forwarding")
       .filter((port) => port.mode === "access"
         ? port.accessVlan === vlanId
         : port.allowedVlans.includes(vlanId))
