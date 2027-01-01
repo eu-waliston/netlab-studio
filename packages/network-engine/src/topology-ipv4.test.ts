@@ -88,8 +88,6 @@ describe("NetworkTopology structured IPv4 forwarding", () => {
 
   it("does not deliver packets rejected by router ACLs", () => {
     const { topology, router, server } = createRoutedTopology();
-    const { AccessControlList } = requireAclUnavailable();
-    void AccessControlList;
     const packet = createIpv4Packet({
       sourceIp: "192.168.10.10",
       destinationIp: "192.168.20.20",
@@ -98,7 +96,6 @@ describe("NetworkTopology structured IPv4 forwarding", () => {
       protocol: "udp",
       payload: { sourcePort: 53000, destinationPort: 8080, payload: "blocked" },
     });
-    // A deny-all ACL is attached in the focused ACL integration test suite.
     router.setInterfaceStatus("G0/0.20", "down");
     const result = topology.forwardIpv4Packet("r1", "G0/0.10", packet);
     expect(result.forwarding).toMatchObject({ forwarded: false, reason: "interface-down" });
