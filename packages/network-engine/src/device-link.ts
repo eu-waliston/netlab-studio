@@ -1,5 +1,5 @@
 import type { EthernetFrame, FrameForwardingResult, PortStatus } from "./types.js";
-import { readEthernetFrame } from "./ethernet-wire.js";
+import { readEthernetFrame, serializeEthernetFrame, ETHERTYPE_ARP, ETHERTYPE_IPV4 } from "./ethernet-wire.js";
 import { readArpPacket, serializeArpPacket } from "./arp-wire.js";
 import { serializeIpv4Packet } from "./wire.js";
 import { SwitchCore } from "./switch-core.js";
@@ -473,11 +473,15 @@ export class NetworkTopology {
       source.cacheArp(reply.senderIp, reply.senderMac);
       ingressArpResolved = true;
     }
-    const ingressFrame = this.forwardFromSwitch(sourceLink.switchDevice, sourceLink.switchPortId, {
+    const ingressWire = serializeEthernetFrame({
       sourceMac: source.networkInterface.macAddress,
       destinationMac: source.resolveArp(ingressInterface.ipAddress) ?? ingressInterface.macAddress,
       vlanId: ingressVlan,
-      payload: serializeIpv4Packet(packet),
+    }, ETHERTYPE_IPV4, serializeIpv4Packet(packet));
+    const decodedIngress = readEthernetFrame(ingressWire);
+    const ingressFrame = this.forwardFromSwitch(sourceLink.switchDevice, sourceLink.switchPortId, {
+      ...decodedIngress.frame,
+      payload: decodedIngress.payload,
     });
     if (!ingressFrame.egressPorts.has(`${ingress.switchDevice.id}:${ingress.switchPortId}`)) {
       throw new Error("IPv4 frame did not reach the router ingress interface");
@@ -563,17 +567,22 @@ export class NetworkTopology {
       egressArpResolved = true;
     }
 
-    const egressFrame = this.forwardFromSwitch(egress.switchDevice, egress.switchPortId, {
+    const egressWire = serializeEthernetFrame({
       sourceMac: egressInterface.macAddress,
       destinationMac: this.routerArpCache.get(routerArpKey)!,
       vlanId: egressVlan,
-      payload: serializeIpv4Packet(forwarding.forwardedPacket),
+    }, ETHERTYPE_IPV4, serializeIpv4Packet(forwarding.forwardedPacket));
+    const decodedEgress = readEthernetFrame(egressWire);
+    const decodedEgressPacket = readSerializedIpv4Packet(decodedEgress.payload);
+    const egressFrame = this.forwardFromSwitch(egress.switchDevice, egress.switchPortId, {
+      ...decodedEgress.frame,
+      payload: decodedEgress.payload,
     });
     const deliveredTo = egressFrame.deliveredTo.has(destination.id) ? [destination.id] : [];
     const transportHost = this.transportHosts.get(destination.id);
     const transport = deliveredTo.length === 1 && transportHost
       && (forwarding.forwardedPacket.protocol === "udp" || forwarding.forwardedPacket.protocol === "tcp")
-      ? transportHost.deliverPacket(forwarding.forwardedPacket)
+      ? transportHost.deliverPacket(decodedEgressPacket)
       : undefined;
     return {
       forwarding,
