@@ -29,7 +29,7 @@ export function forwardStructuredIpv4Packet(router: RouterCore, ingressInterface
     if (packet.protocol !== "tcp" && packet.protocol !== "udp") {
       return { forwarded: false, reason: "unsupported-nat-protocol", ingressInterface, originalPacket: packet, natApplied: false };
     }
-    const transport = packet.payload;
+    const transport = packet.payload as TcpSegment | UdpDatagram;
     const natPacket = { protocol: packet.protocol, sourceIp: packet.sourceIp, sourcePort: transport.sourcePort,
       destinationIp: packet.destinationIp, destinationPort: transport.destinationPort };
     if (role === "inside") {
