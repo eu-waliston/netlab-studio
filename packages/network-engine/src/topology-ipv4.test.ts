@@ -202,7 +202,7 @@ describe("NetworkTopology structured IPv4 forwarding", () => {
       icmpErrorPacket: { protocol: "icmp", payload: { type: "destination-unreachable", code: 1 } },
     });
     expect(result.deliveredTo).toEqual([client.id]);
-    expect(client.getReceivedFrames()).toHaveLength(1);
+    expect(client.getReceivedFrames()).toHaveLength(2);
     expect(server.getReceivedFrames()).toHaveLength(0);
   });
 });
