@@ -402,7 +402,7 @@ export class NetworkTopology {
     routerId: string,
     ingressInterfaceName: string,
     packet: Ipv4Packet,
-  ): { forwarding: StructuredForwardingResult; deliveredTo: string[] } {
+  ): { forwarding: StructuredForwardingResult; deliveredTo: string[]; arp?: { ingressResolved: boolean; egressResolved: boolean } } {
     const router = this.routers.get(routerId);
     if (!router) throw new Error(`Router ${routerId} does not exist`);
     const ingress = this.routerPorts.get(`${routerId}:${ingressInterfaceName}`);
