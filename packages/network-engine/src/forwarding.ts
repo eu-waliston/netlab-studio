@@ -89,7 +89,10 @@ export function forwardStructuredIpv4Packet(router: RouterCore, ingressInterface
     return { forwarded: true, reason: "forwarded", ingressInterface, egressInterface: route.egressInterface,
       originalPacket: packet, forwardedPacket, natApplied };
   } catch {
-    return { forwarded: false, reason: "ttl-expired", ingressInterface, egressInterface: route.egressInterface,
-      originalPacket: packet, natApplied };
+    return {
+      forwarded: false, reason: "ttl-expired", ingressInterface, egressInterface: route.egressInterface,
+      originalPacket: packet, natApplied,
+      icmpErrorPacket: createRoutingError(router, ingressInterface, packet, "time-exceeded", 0),
+    };
   }
 }
