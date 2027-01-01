@@ -4,6 +4,7 @@ import { RouterCore } from "./router-core.js";
 import type { NatPacket, NatTranslation } from "./nat.js";
 import type { Ipv4Packet } from "./packet.js";
 import { forwardStructuredIpv4Packet, type StructuredForwardingResult } from "./forwarding.js";
+import { calculatePacketChecksums, validatePacketChecksums, type PacketChecksums } from "./checksums.js";
 import type { TransportCore, TransportResult } from "./transport.js";
 
 export interface NetworkInterface {
@@ -413,6 +414,7 @@ export class NetworkTopology {
     routerId: string,
     ingressInterfaceName: string,
     packet: Ipv4Packet,
+    expectedChecksums?: PacketChecksums,
   ): { forwarding: StructuredForwardingResult; deliveredTo: string[]; arp?: { ingressResolved: boolean; egressResolved: boolean }; transport?: TransportResult } {
     const router = this.routers.get(routerId);
     if (!router) throw new Error(`Router ${routerId} does not exist`);
@@ -463,6 +465,20 @@ export class NetworkTopology {
     });
     if (!ingressFrame.egressPorts.has(`${ingress.switchDevice.id}:${ingress.switchPortId}`)) {
       throw new Error("IPv4 frame did not reach the router ingress interface");
+    }
+
+    if (expectedChecksums && !validatePacketChecksums(packet, expectedChecksums)) {
+      return {
+        forwarding: {
+          forwarded: false,
+          reason: "checksum-invalid",
+          ingressInterface: ingressInterfaceName,
+          originalPacket: packet,
+          natApplied: false,
+        },
+        deliveredTo: [],
+        arp: { ingressResolved: ingressArpResolved, egressResolved: false },
+      };
     }
 
     const forwarding = forwardStructuredIpv4Packet(router, ingressInterfaceName, packet);
