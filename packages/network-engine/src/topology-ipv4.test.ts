@@ -5,6 +5,7 @@ import {
   SwitchCore,
   VirtualPc,
   createIpv4Packet,
+  calculatePacketChecksums,
 } from "./index.js";
 
 function createRoutedTopology() {
@@ -171,6 +172,26 @@ describe("NetworkTopology structured IPv4 forwarding", () => {
       protocol: "icmp",
       payload: { type: "time-exceeded", code: 0 },
     });
+  });
+
+  it("rejects a packet whose IPv4 header changed after checksum capture", () => {
+    const { topology, server } = createRoutedTopology();
+    const packet = createIpv4Packet({
+      sourceIp: "192.168.10.10",
+      destinationIp: "192.168.20.20",
+      ttl: 64,
+      identification: 99,
+      protocol: "udp",
+      payload: { sourcePort: 53000, destinationPort: 8080, payload: "integrity check" },
+    });
+    const captured = calculatePacketChecksums(packet);
+    const corrupted = { ...packet, ttl: 63 };
+
+    const result = topology.forwardIpv4Packet("r1", "G0/0.10", corrupted, captured);
+
+    expect(result.forwarding).toMatchObject({ forwarded: false, reason: "checksum-invalid" });
+    expect(result.deliveredTo).toEqual([]);
+    expect(server.getReceivedFrames().filter((frame) => typeof frame.payload !== "string")).toHaveLength(0);
   });
 
   it("returns ICMP destination-unreachable when the selected egress interface is down", () => {
