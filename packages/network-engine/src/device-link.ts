@@ -4,7 +4,7 @@ import { RouterCore } from "./router-core.js";
 import type { NatPacket, NatTranslation } from "./nat.js";
 import type { Ipv4Packet } from "./packet.js";
 import { forwardStructuredIpv4Packet, type StructuredForwardingResult } from "./forwarding.js";
-import { calculatePacketChecksums, validatePacketChecksums, type PacketChecksums } from "./checksums.js";
+import { validatePacketChecksums, type PacketChecksums } from "./checksums.js";
 import type { TransportCore, TransportResult } from "./transport.js";
 
 export interface NetworkInterface {
