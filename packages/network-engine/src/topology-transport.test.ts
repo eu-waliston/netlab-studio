@@ -36,8 +36,26 @@ describe("NetworkTopology UDP transport bridge", () => {
     const result = topology.forwardIpv4Packet("r1", "G0/0.10", packet);
     expect(result.deliveredTo).toEqual([server.id]);
     expect(result.transport).toMatchObject({ delivered: true, protocol: "udp", reason: "delivered" });
-    expect(services.takeDnsResponse("192.168.10.10")).toEqual({
-      status: "resolved", records: [{ name: "portal.lab.test", type: "A", value: "192.168.20.80", ttl: 120 }],
+    const responsePacket = services.takeDnsResponsePacket("192.168.10.10", 53000, 91);
+    expect(responsePacket).toMatchObject({
+      sourceIp: "192.168.20.53",
+      destinationIp: "192.168.10.10",
+      protocol: "udp",
+      payload: { sourcePort: 53, destinationPort: 53000 },
+    });
+
+    const response = topology.forwardIpv4Packet("r1", "G0/0.20", responsePacket!);
+    expect(response.forwarding).toMatchObject({ forwarded: true, reason: "forwarded", egressInterface: "G0/0.10" });
+    expect(response.deliveredTo).toEqual([client.id]);
+    expect(client.getReceivedFrames().at(-1)?.payload).toMatchObject({
+      protocol: "udp",
+      sourceIp: "192.168.20.53",
+      destinationIp: "192.168.10.10",
+      payload: { sourcePort: 53, destinationPort: 53000 },
+    });
+    expect(JSON.parse((client.getReceivedFrames().at(-1)?.payload as { payload: { payload: string } }).payload.payload)).toEqual({
+      status: "resolved",
+      records: [{ name: "portal.lab.test", type: "A", value: "192.168.20.80", ttl: 120 }],
     });
   });
 
