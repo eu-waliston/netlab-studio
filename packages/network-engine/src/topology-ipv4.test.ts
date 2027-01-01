@@ -78,8 +78,10 @@ describe("NetworkTopology structured IPv4 forwarding", () => {
       forwardedPacket: { ttl: 63, sourceIp: "192.168.10.10", destinationIp: "192.168.20.20" },
     });
     expect(result.deliveredTo).toEqual([server.id]);
-    expect(server.getReceivedFrames()).toHaveLength(1);
-    expect(server.getReceivedFrames()[0]?.payload).toMatchObject({
+    expect(result.arp).toEqual({ ingressResolved: true, egressResolved: true });
+    expect(server.getReceivedFrames()).toHaveLength(2);
+    expect(server.getReceivedFrames()[0]?.payload).toBe("ARP_REQUEST|192.168.20.1|192.168.20.20");
+    expect(server.getReceivedFrames()[1]?.payload).toMatchObject({
       protocol: "udp",
       payload: { payload: "hello server" },
     });
