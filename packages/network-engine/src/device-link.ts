@@ -135,6 +135,7 @@ export class NetworkTopology {
   addSwitch(device: SwitchCore): void {
     if (this.switches.has(device.id)) throw new Error(`Switch ${device.id} already exists`);
     this.switches.set(device.id, device);
+    this.recalculateSpanningTree();
   }
 
   addRouter(router: RouterCore): void {
@@ -200,6 +201,7 @@ export class NetworkTopology {
     this.switchLinks.set(linkId, link);
     this.switchPortLinks.set(firstKey, link);
     this.switchPortLinks.set(secondKey, link);
+    this.recalculateSpanningTree();
     return link;
   }
 
@@ -209,6 +211,7 @@ export class NetworkTopology {
     link.status = status;
     link.firstSwitch.setPortOperationalStatus(link.firstPortId, status);
     link.secondSwitch.setPortOperationalStatus(link.secondPortId, status);
+    this.recalculateSpanningTree();
   }
 
   disconnectSwitches(linkId: string): void {
@@ -218,6 +221,50 @@ export class NetworkTopology {
     this.switchPortLinks.delete(`${link.firstSwitch.id}:${link.firstPortId}`);
     this.switchPortLinks.delete(`${link.secondSwitch.id}:${link.secondPortId}`);
     this.switchLinks.delete(linkId);
+    this.recalculateSpanningTree();
+  }
+
+
+  getSwitchLinks(): Array<{ id: string; status: PortStatus; firstSwitchId: string; firstPortId: string; secondSwitchId: string; secondPortId: string }> {
+    return [...this.switchLinks.values()].map((link) => ({
+      id: link.id, status: link.status, firstSwitchId: link.firstSwitch.id, firstPortId: link.firstPortId,
+      secondSwitchId: link.secondSwitch.id, secondPortId: link.secondPortId,
+    }));
+  }
+
+  private recalculateSpanningTree(): void {
+    const activeSwitches = [...this.switches.values()].sort((a, b) =>
+      a.getBridgePriority() - b.getBridgePriority() || a.id.localeCompare(b.id),
+    );
+    for (const link of this.switchLinks.values()) {
+      const state = link.status === "up" ? "forwarding" : "disabled";
+      link.firstSwitch.setSpanningTreeState(link.firstPortId, state);
+      link.secondSwitch.setSpanningTreeState(link.secondPortId, state);
+    }
+    if (activeSwitches.length === 0) return;
+
+    const visited = new Set<string>();
+    const forwardingLinks = new Set<string>();
+    const queue = [activeSwitches[0]!];
+    visited.add(activeSwitches[0]!.id);
+    while (queue.length > 0) {
+      const current = queue.shift()!;
+      const adjacent = [...this.switchLinks.values()]
+        .filter((link) => link.status === "up" && (link.firstSwitch.id === current.id || link.secondSwitch.id === current.id))
+        .sort((a, b) => a.id.localeCompare(b.id));
+      for (const link of adjacent) {
+        const next = link.firstSwitch.id === current.id ? link.secondSwitch : link.firstSwitch;
+        if (visited.has(next.id)) continue;
+        visited.add(next.id);
+        forwardingLinks.add(link.id);
+        queue.push(next);
+      }
+    }
+    for (const link of this.switchLinks.values()) {
+      if (link.status !== "up" || forwardingLinks.has(link.id)) continue;
+      link.firstSwitch.setSpanningTreeState(link.firstPortId, "blocking");
+      link.secondSwitch.setSpanningTreeState(link.secondPortId, "blocking");
+    }
   }
 
   addDevice(device: VirtualPc): void {
