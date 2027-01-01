@@ -44,6 +44,31 @@ describe("RouterCore", () => {
     expect(router.route("10.1.2.3").egressInterface).toBe("GigabitEthernet0/0.10");
   });
 
+  it("resolves recursive static next hops to a directly connected interface", () => {
+    const router = createRouter();
+    router.addStaticRoute({
+      networkAddress: "10.0.0.0",
+      subnetMask: "255.0.0.0",
+      nextHop: "192.168.10.254",
+      interfaceName: "GigabitEthernet0/0.10",
+    });
+    router.addStaticRoute({
+      networkAddress: "172.16.0.0",
+      subnetMask: "255.255.0.0",
+      nextHop: "10.20.30.1",
+      interfaceName: "GigabitEthernet0/0.20",
+    });
+
+    expect(router.route("172.16.5.10")).toMatchObject({
+      reachable: true,
+      egressInterface: "GigabitEthernet0/0.10",
+      vlanId: 10,
+      nextHopIp: "192.168.10.254",
+      routeSource: "static",
+      reason: "static-route",
+    });
+  });
+
   it("reports missing routes and down interfaces", () => {
     const router = createRouter();
     expect(router.route("172.16.1.1")).toMatchObject({ reachable: false, reason: "no-route" });
