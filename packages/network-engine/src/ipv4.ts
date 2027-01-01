@@ -8,7 +8,7 @@ export interface Ipv4Network {
 
 export function ipv4ToNumber(address: string): number {
   const parts = address.split(".");
-  if (parts.length !== 4 || parts.some((part) => !/^\\d{1,3}$/.test(part) || Number(part) > 255)) {
+  if (parts.length !== 4 || parts.some((part) => !/^\d{1,3}$/.test(part) || Number(part) > 255)) {
     throw new Error(`Invalid IPv4 address: ${address}`);
   }
   return parts.reduce((value, part) => ((value << 8) | Number(part)) >>> 0, 0);
