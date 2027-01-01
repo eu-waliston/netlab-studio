@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NetworkTopology, SwitchCore, VirtualPc } from "./index.js";
+import { NetworkTopology, SwitchCore, VirtualPc, readArpPacket } from "./index.js";
 
 function createLab() {
   const topology = new NetworkTopology();
@@ -27,6 +27,7 @@ describe("ARP and ICMP", () => {
     });
     expect(pc1.resolveArp("192.168.10.20")).toBe(pc2.networkInterface.macAddress);
     expect(pc2.resolveArp("192.168.10.10")).toBe(pc1.networkInterface.macAddress);
+    expect(readArpPacket(pc2.getReceivedFrames()[0]?.payload as Uint8Array)).toMatchObject({ operation: "request", senderIp: "192.168.10.10", targetIp: "192.168.10.20" });
     expect(pc2.getReceivedFrames().some((frame) => typeof frame.payload === "string" && frame.payload.startsWith("ICMP_ECHO_REQUEST"))).toBe(true);
     expect(pc1.getReceivedFrames().some((frame) => typeof frame.payload === "string" && frame.payload.startsWith("ICMP_ECHO_REPLY"))).toBe(true);
   });
