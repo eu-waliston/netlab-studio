@@ -19,12 +19,12 @@ describe("topology editor engine bridge", () => {
     expect(() => compileTopology(invalid)).toThrow("Links must connect a switch");
   });
 
-  it("rejects duplicate links and over-capacity switch connections through engine validation", () => {
-    const duplicate: TopologyDocument = {
+  it("accepts an empty canvas before devices are added", () => {
+    const empty: TopologyDocument = {
       version: 1, name: "Duplicate",
       nodes: [{ id: "sw", kind: "switch", name: "SW", x: 0, y: 0 }],
       links: []
     };
-    expect(() => compileTopology(duplicate)).not.toThrow();
+    expect(() => compileTopology(empty)).not.toThrow();
   });
 });
