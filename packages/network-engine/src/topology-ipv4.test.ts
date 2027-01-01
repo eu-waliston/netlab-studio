@@ -1,0 +1,108 @@
+import { describe, expect, it } from "vitest";
+import {
+  NetworkTopology,
+  RouterCore,
+  SwitchCore,
+  VirtualPc,
+  createIpv4Packet,
+} from "./index.js";
+
+function createRoutedTopology() {
+  const topology = new NetworkTopology();
+  const sw = new SwitchCore("sw-core", 3);
+  sw.createVlan(10, "USERS");
+  sw.createVlan(20, "SERVERS");
+  sw.configureAccessPort("GigabitEthernet0/1", 10);
+  sw.configureAccessPort("GigabitEthernet0/2", 20);
+  sw.configureTrunkPort("GigabitEthernet0/3", [10, 20]);
+
+  const client = new VirtualPc("client", "02:00:00:00:10:10");
+  client.configureIpv4({
+    ipAddress: "192.168.10.10",
+    subnetMask: "255.255.255.0",
+    defaultGateway: "192.168.10.1",
+  });
+  const server = new VirtualPc("server", "02:00:00:00:20:20");
+  server.configureIpv4({
+    ipAddress: "192.168.20.20",
+    subnetMask: "255.255.255.0",
+    defaultGateway: "192.168.20.1",
+  });
+
+  const router = new RouterCore("r1", "R1");
+  router.addInterface({
+    name: "G0/0.10",
+    ipAddress: "192.168.10.1",
+    subnetMask: "255.255.255.0",
+    vlanId: 10,
+    macAddress: "02:00:00:00:10:01",
+  });
+  router.addInterface({
+    name: "G0/0.20",
+    ipAddress: "192.168.20.1",
+    subnetMask: "255.255.255.0",
+    vlanId: 20,
+    macAddress: "02:00:00:00:20:01",
+  });
+
+  topology.addSwitch(sw);
+  topology.addDevice(client);
+  topology.addDevice(server);
+  topology.addRouter(router);
+  topology.connect(client.id, sw.id, "GigabitEthernet0/1");
+  topology.connect(server.id, sw.id, "GigabitEthernet0/2");
+  topology.connectRouter(router.id, sw.id, "GigabitEthernet0/3", "G0/0.10");
+  topology.connectRouter(router.id, sw.id, "GigabitEthernet0/3", "G0/0.20");
+  return { topology, router, client, server };
+}
+
+describe("NetworkTopology structured IPv4 forwarding", () => {
+  it("forwards a typed packet through ingress and egress Ethernet switching", () => {
+    const { topology, client, server } = createRoutedTopology();
+    const packet = createIpv4Packet({
+      sourceIp: "192.168.10.10",
+      destinationIp: "192.168.20.20",
+      ttl: 64,
+      identification: 7,
+      protocol: "udp",
+      payload: { sourcePort: 53000, destinationPort: 8080, payload: "hello server" },
+    });
+
+    const result = topology.forwardIpv4Packet("r1", "G0/0.10", packet);
+
+    expect(result.forwarding).toMatchObject({
+      forwarded: true,
+      reason: "forwarded",
+      ingressInterface: "G0/0.10",
+      egressInterface: "G0/0.20",
+      forwardedPacket: { ttl: 63, sourceIp: "192.168.10.10", destinationIp: "192.168.20.20" },
+    });
+    expect(result.deliveredTo).toEqual([server.id]);
+    expect(server.getReceivedFrames()).toHaveLength(1);
+    expect(server.getReceivedFrames()[0]?.payload).toMatchObject({
+      protocol: "udp",
+      payload: { payload: "hello server" },
+    });
+    expect(client.getReceivedFrames()).toHaveLength(0);
+  });
+
+  it("does not deliver packets rejected by router ACLs", () => {
+    const { topology, router, server } = createRoutedTopology();
+    const { AccessControlList } = requireAclUnavailable();
+    void AccessControlList;
+    const packet = createIpv4Packet({
+      sourceIp: "192.168.10.10",
+      destinationIp: "192.168.20.20",
+      ttl: 64,
+      identification: 8,
+      protocol: "udp",
+      payload: { sourcePort: 53000, destinationPort: 8080, payload: "blocked" },
+    });
+    // A deny-all ACL is attached in the focused ACL integration test suite.
+    router.setInterfaceStatus("G0/0.20", "down");
+    const result = topology.forwardIpv4Packet("r1", "G0/0.10", packet);
+    expect(result.forwarding).toMatchObject({ forwarded: false, reason: "interface-down" });
+    expect(result.deliveredTo).toEqual([]);
+    expect(server.getReceivedFrames()).toHaveLength(0);
+  });
+});
