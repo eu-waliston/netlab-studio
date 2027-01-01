@@ -1,5 +1,6 @@
 import type { EthernetFrame, FrameForwardingResult, PortStatus } from "./types.js";
 import { SwitchCore } from "./switch-core.js";
+import { RouterCore } from "./router-core.js";
 
 export interface NetworkInterface {
   id: string;
@@ -117,10 +118,42 @@ export class NetworkTopology {
   private readonly switches = new Map<string, SwitchCore>();
   private readonly links = new Map<string, NetworkLink>();
   private readonly portLinks = new Map<string, NetworkLink>();
+  private readonly routers = new Map<string, RouterCore>();
+  private readonly routerPorts = new Map<string, { router: RouterCore; interfaceName: string; switchDevice: SwitchCore; switchPortId: string; status: PortStatus }>();
 
   addSwitch(device: SwitchCore): void {
     if (this.switches.has(device.id)) throw new Error(`Switch ${device.id} already exists`);
     this.switches.set(device.id, device);
+  }
+
+  addRouter(router: RouterCore): void {
+    if (this.routers.has(router.id)) throw new Error(`Router ${router.id} already exists`);
+    this.routers.set(router.id, router);
+  }
+
+  connectRouter(routerId: string, switchId: string, switchPortId: string, interfaceName: string): void {
+    const router = this.routers.get(routerId);
+    if (!router) throw new Error(`Router ${routerId} does not exist`);
+    const switchDevice = this.requireSwitch(switchId);
+    const iface = router.getInterfaces().find((item) => item.name === interfaceName);
+    if (!iface) throw new Error(`Router interface ${interfaceName} does not exist`);
+    const key = `${switchId}:${switchPortId}`;
+    if (this.portLinks.has(key)) throw new Error(`Switch port ${switchPortId} is already connected`);\n    const existingRouterPort = [...this.routerPorts.values()].filter((link) => `${link.switchDevice.id}:${link.switchPortId}` === key);\n    if (existingRouterPort.some((link) => link.router.id !== routerId || link.switchDevice.id !== switchId)) throw new Error(`Switch port ${switchPortId} is already connected`);
+    if ([...this.routerPorts.values()].some((link) => link.router.id === routerId && link.interfaceName === interfaceName)) throw new Error(`Router interface ${interfaceName} is already connected`);
+    const port = switchDevice.getPorts().find((item) => item.id === switchPortId);
+    if (!port) throw new Error(`Switch port ${switchPortId} does not exist`);
+    if (iface.vlanId === undefined && port.mode !== "trunk") throw new Error("A physical router interface must connect to a trunk port");
+    if (iface.vlanId !== undefined && (port.mode === "access" ? port.accessVlan !== iface.vlanId : !port.allowedVlans.includes(iface.vlanId))) throw new Error(`Switch port ${switchPortId} does not carry VLAN ${iface.vlanId}`);
+    switchDevice.setPortOperationalStatus(switchPortId, "up");
+    this.routerPorts.set(`${routerId}:${interfaceName}`, { router, interfaceName, switchDevice, switchPortId, status: "up" });
+  }
+
+  setRouterInterfaceStatus(routerId: string, interfaceName: string, status: PortStatus): void {
+    const router = this.routers.get(routerId);
+    if (!router) throw new Error(`Router ${routerId} does not exist`);
+    router.setInterfaceStatus(interfaceName, status);
+    const link = this.routerPorts.get(`${routerId}:${interfaceName}`);
+    if (link) { link.status = status; link.switchDevice.setPortOperationalStatus(link.switchPortId, status); }
   }
 
   addDevice(device: VirtualPc): void {
@@ -184,66 +217,81 @@ export class NetworkTopology {
     if (!isValidIpv4(destinationIp)) throw new Error("Invalid destination IPv4 address");
     const source = this.requireDevice(sourceDeviceId);
     const sourceIp = source.networkInterface.ipAddress;
+    const sourceMask = source.networkInterface.subnetMask;
     if (!sourceIp) throw new Error(`Device ${sourceDeviceId} has no IPv4 address`);
-    const sourceLink = [...this.links.values()].find((candidate) => candidate.device.id === sourceDeviceId);
+    const sourceLink = [...this.links.values()].find((item) => item.device.id === sourceDeviceId);
     if (!sourceLink || sourceLink.getStatus() !== "up") throw new Error(`Device ${sourceDeviceId} is not connected`);
-
-    let destination = [...this.devices.values()].find((device) => device.networkInterface.ipAddress === destinationIp);
+    const destination = [...this.devices.values()].find((item) => item.networkInterface.ipAddress === destinationIp);
     if (!destination) return { reachable: false, destinationIp, reason: "host-unreachable", arpResolved: false, echoReplies: 0 };
+    const destinationLink = [...this.links.values()].find((item) => item.device.id === destination.id);
+    if (!destinationLink || destinationLink.getStatus() !== "up") return { reachable: false, destinationIp, reason: "host-unreachable", arpResolved: false, echoReplies: 0 };
+    if (destination.id === sourceDeviceId) return { reachable: true, destinationIp, reason: "echo-reply", arpResolved: true, echoReplies: 1 };
 
-    const destinationLink = [...this.links.values()].find((candidate) => candidate.device.id === destination!.id);
-    if (!destinationLink || destinationLink.getStatus() !== "up" || destinationLink.switchDevice.id !== sourceLink.switchDevice.id) {
-      return { reachable: false, destinationIp, reason: "host-unreachable", arpResolved: false, echoReplies: 0 };
-    }
-    if (destination.id === sourceDeviceId) {
-      return { reachable: true, destinationIp, reason: "echo-reply", arpResolved: true, echoReplies: 1 };
+    const sameSubnet = sourceMask ? isSameSubnet(sourceIp, destinationIp, sourceMask) : sourceLink.switchDevice.id === destinationLink.switchDevice.id;
+    if (sameSubnet) {
+      if (sourceLink.switchDevice.id !== destinationLink.switchDevice.id) return { reachable: false, destinationIp, reason: "host-unreachable", arpResolved: false, echoReplies: 0 };
+      return this.pingOnLocalSegment(source, destination, destinationIp, vlanId);
     }
 
-    const cachedMac = source.resolveArp(destinationIp);
-    const targetMac = destination.networkInterface.macAddress;
-    let arpResolved = cachedMac === targetMac;
+    const gateway = source.networkInterface.defaultGateway;
+    if (!gateway) return { reachable: false, destinationIp, reason: "host-unreachable", arpResolved: false, echoReplies: 0 };
+    const routerEntry = [...this.routerPorts.values()].find((entry) => {
+      const iface = entry.router.getInterfaces().find((item) => item.name === entry.interfaceName);
+      return entry.status === "up" && iface?.status === "up" && iface.ipAddress === gateway;
+    });
+    if (!routerEntry) return { reachable: false, destinationIp, reason: "host-unreachable", arpResolved: false, echoReplies: 0 };
+    const route = routerEntry.router.route(destinationIp);
+    if (!route.reachable || !route.egressInterface) return { reachable: false, destinationIp, reason: "host-unreachable", arpResolved: false, echoReplies: 0 };
+    const egressEntry = [...this.routerPorts.values()].find((entry) => entry.router.id === routerEntry.router.id && entry.interfaceName === route.egressInterface && entry.status === "up");
+    if (!egressEntry) return { reachable: false, destinationIp, reason: "host-unreachable", arpResolved: false, echoReplies: 0 };
+    if (egressEntry.switchDevice.id !== destinationLink.switchDevice.id) return { reachable: false, destinationIp, reason: "host-unreachable", arpResolved: false, echoReplies: 0 };
+    const egressIface = routerEntry.router.getInterfaces().find((item) => item.name === route.egressInterface);
+    if (!egressIface || egressIface.status !== "up") return { reachable: false, destinationIp, reason: "host-unreachable", arpResolved: false, echoReplies: 0 };
+
+    let arpResolved = source.resolveArp(gateway) === routerEntry.router.getInterfaces().find((item) => item.name === routerEntry.interfaceName)?.macAddress;
     if (!arpResolved) {
-      const arpRequest = this.transmit(sourceDeviceId, "ff:ff:ff:ff:ff:ff", `ARP_REQUEST|${sourceIp}|${destinationIp}`, vlanId);
-      if (!arpRequest.deliveredTo.includes(destination.id)) {
-        return { reachable: false, destinationIp, reason: "arp-failed", arpResolved: false, echoReplies: 0 };
-      }
-      this.transmit(destination.id, source.networkInterface.macAddress, `ARP_REPLY|${destinationIp}|${targetMac}`, vlanId);
-      source.cacheArp(destinationIp, targetMac);
-      destination.cacheArp(sourceIp, source.networkInterface.macAddress);
+      const gatewayMac = routerEntry.router.getInterfaces().find((item) => item.name === routerEntry.interfaceName)!.macAddress;
+      const arp = sourceLink.switchDevice.forwardFrame(sourceLink.switchPortId, { sourceMac: source.networkInterface.macAddress, destinationMac: "ff:ff:ff:ff:ff:ff", vlanId: vlanId ?? sourceVlan(sourceLink), payload: `ARP_REQUEST|${sourceIp}|${gateway}` });
+      if (!arp.egress.some((item) => item.portId === routerEntry.switchPortId)) return { reachable: false, destinationIp, reason: "arp-failed", arpResolved: false, echoReplies: 0 };
+      source.cacheArp(gateway, gatewayMac);
       arpResolved = true;
     }
 
-    const request = this.transmit(sourceDeviceId, targetMac, `ICMP_ECHO_REQUEST|${sourceIp}|${destinationIp}`, vlanId);
-    if (!request.deliveredTo.includes(destination.id)) {
-      return { reachable: false, destinationIp, reason: "echo-timeout", arpResolved, echoReplies: 0 };
-    }
-    const reply = this.transmit(destination.id, source.networkInterface.macAddress, `ICMP_ECHO_REPLY|${destinationIp}|${sourceIp}`, vlanId);
-    const echoReplies = reply.deliveredTo.includes(sourceDeviceId) ? 1 : 0;
+    const gatewayIface = routerEntry.router.getInterfaces().find((item) => item.name === routerEntry.interfaceName)!;
+    const requestVlan = vlanId ?? sourceVlan(sourceLink);
+    const request = sourceLink.switchDevice.forwardFrame(sourceLink.switchPortId, { sourceMac: source.networkInterface.macAddress, destinationMac: gatewayIface.macAddress, vlanId: requestVlan, payload: `ICMP_ECHO_REQUEST|${sourceIp}|${destinationIp}` });
+    if (!request.egress.some((item) => item.portId === routerEntry.switchPortId)) return { reachable: false, destinationIp, reason: "echo-timeout", arpResolved, echoReplies: 0 };
+
+    const destinationMac = destination.networkInterface.macAddress;
+    const routed = egressEntry.switchDevice.forwardFrame(egressEntry.switchPortId, { sourceMac: egressIface.macAddress, destinationMac, vlanId: route.vlanId ?? sourceVlan(destinationLink), payload: `ICMP_ECHO_REQUEST|${sourceIp}|${destinationIp}` });
+    const delivered = routed.egress.some((item) => item.portId === destinationLink.switchPortId);
+    if (!delivered) return { reachable: false, destinationIp, reason: "echo-timeout", arpResolved, echoReplies: 0 };
+    destination.receive({ sourceMac: egressIface.macAddress, destinationMac, vlanId: route.vlanId ?? sourceVlan(destinationLink), payload: `ICMP_ECHO_REQUEST|${sourceIp}|${destinationIp}` });
+
+    const reverseRoute = routerEntry.router.route(sourceIp);
+    if (!reverseRoute.reachable || reverseRoute.egressInterface !== routerEntry.interfaceName) return { reachable: false, destinationIp, reason: "echo-timeout", arpResolved, echoReplies: 0 };
+    const reply = egressEntry.switchDevice.forwardFrame(destinationLink.switchPortId, { sourceMac: destinationMac, destinationMac: egressIface.macAddress, vlanId: route.vlanId ?? sourceVlan(destinationLink), payload: `ICMP_ECHO_REPLY|${destinationIp}|${sourceIp}` });
+    if (!reply.egress.some((item) => item.portId === egressEntry.switchPortId)) return { reachable: false, destinationIp, reason: "echo-timeout", arpResolved, echoReplies: 0 };
+    const returnFrame = sourceLink.switchDevice.forwardFrame(routerEntry.switchPortId, { sourceMac: gatewayIface.macAddress, destinationMac: source.networkInterface.macAddress, vlanId: requestVlan, payload: `ICMP_ECHO_REPLY|${destinationIp}|${sourceIp}` });
+    const echoReplies = returnFrame.egress.some((item) => item.portId === sourceLink.switchPortId) ? 1 : 0;
+    if (echoReplies) source.receive({ sourceMac: gatewayIface.macAddress, destinationMac: source.networkInterface.macAddress, vlanId: requestVlan, payload: `ICMP_ECHO_REPLY|${destinationIp}|${sourceIp}` });
     return { reachable: echoReplies === 1, destinationIp, reason: echoReplies ? "echo-reply" : "echo-timeout", arpResolved, echoReplies };
   }
 
-  getDevices(): VirtualPc[] { return [...this.devices.values()]; }
-  getLinks(): LinkSnapshot[] { return [...this.links.values()].map((link) => link.snapshot()); }
-
-  private requireDevice(id: string): VirtualPc {
-    const device = this.devices.get(id);
-    if (!device) throw new Error(`Device ${id} does not exist`);
-    return device;
+  private pingOnLocalSegment(source: VirtualPc, destination: VirtualPc, destinationIp: string, vlanId?: number): PingResult {
+    const targetMac = destination.networkInterface.macAddress;
+    const cached = source.resolveArp(destinationIp) === targetMac;
+    if (!cached) {
+      const arp = this.transmit(source.id, "ff:ff:ff:ff:ff:ff", `ARP_REQUEST|${source.networkInterface.ipAddress}|${destinationIp}`, vlanId);
+      if (!arp.deliveredTo.includes(destination.id)) return { reachable: false, destinationIp, reason: "arp-failed", arpResolved: false, echoReplies: 0 };
+      this.transmit(destination.id, source.networkInterface.macAddress, `ARP_REPLY|${destinationIp}|${targetMac}`, vlanId);
+      source.cacheArp(destinationIp, targetMac);
+      destination.cacheArp(source.networkInterface.ipAddress!, source.networkInterface.macAddress);
+    }
+    const request = this.transmit(source.id, targetMac, `ICMP_ECHO_REQUEST|${source.networkInterface.ipAddress}|${destinationIp}`, vlanId);
+    if (!request.deliveredTo.includes(destination.id)) return { reachable: false, destinationIp, reason: "echo-timeout", arpResolved: true, echoReplies: 0 };
+    const reply = this.transmit(destination.id, source.networkInterface.macAddress, `ICMP_ECHO_REPLY|${destinationIp}|${source.networkInterface.ipAddress}`, vlanId);
+    const echoReplies = reply.deliveredTo.includes(source.id) ? 1 : 0;
+    return { reachable: echoReplies === 1, destinationIp, reason: echoReplies ? "echo-reply" : "echo-timeout", arpResolved: true, echoReplies };
   }
-  private requireSwitch(id: string): SwitchCore {
-    const device = this.switches.get(id);
-    if (!device) throw new Error(`Switch ${id} does not exist`);
-    return device;
-  }
-}
 
-function normalizeMac(value: string): string {
-  const mac = value.trim().toLowerCase().replaceAll("-", ":");
-  if (!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(mac)) throw new Error("Invalid MAC address");
-  return mac;
-}
-function isMulticast(mac: string): boolean { return (parseInt(mac.slice(0, 2), 16) & 1) !== 0; }
-function isValidIpv4(value: string): boolean {
-  const parts = value.split(".");
-  return parts.length === 4 && parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) >= 0 && Number(part) <= 255);
-}
