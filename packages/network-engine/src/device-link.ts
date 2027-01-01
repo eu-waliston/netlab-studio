@@ -370,6 +370,10 @@ export class NetworkTopology {
     return { ...result, etherType: decoded.etherType, serializedFrame: bytes.slice() };
   }
 
+  private encodeDecodeEthernetFrame(frame: EthernetFrame, etherType: number, payload: Uint8Array): EthernetFrame {
+    const decoded = readEthernetFrame(serializeEthernetFrame(frame, etherType, payload));
+    return { ...decoded.frame, payload: decoded.payload };
+  }
   private forwardFromSwitch(
     startSwitch: SwitchCore,
     ingressPortId: string,
@@ -552,7 +556,7 @@ export class NetworkTopology {
         sourceMac: egressInterface.macAddress,
         destinationMac: "ff:ff:ff:ff:ff:ff",
         vlanId: egressVlan,
-        payload: `ARP_REQUEST|${egressInterface.ipAddress}|${forwarding.forwardedPacket.destinationIp}`,
+        payload: serializeArpPacket({ operation: "request", senderMac: egressInterface.macAddress, senderIp: egressInterface.ipAddress, targetMac: "00:00:00:00:00:00", targetIp: forwarding.forwardedPacket.destinationIp }),
       });
       if (!arpRequest.deliveredTo.has(destination.id)) {
         return { forwarding: { ...forwarding, forwarded: false, reason: "no-route", forwardedPacket: undefined }, deliveredTo: [], arp: { ingressResolved: ingressArpResolved, egressResolved: false } };
