@@ -17,3 +17,4 @@ export * from "./wire.js";
 export * from "./ethernet-wire.js";
 export * from "./arp-wire.js";
 export * from "./cli.js";
+export * from "./wire-topology.js";
