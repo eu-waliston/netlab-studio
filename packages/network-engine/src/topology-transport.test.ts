@@ -47,18 +47,18 @@ describe("NetworkTopology UDP transport bridge", () => {
     const response = topology.forwardIpv4Packet("r1", "G0/0.20", responsePacket!);
     expect(response.forwarding).toMatchObject({ forwarded: true, reason: "forwarded", egressInterface: "G0/0.10" });
     expect(response.deliveredTo).toEqual([client.id]);
-    expect(client.getReceivedFrames().at(-1)?.payload).toMatchObject({
+    const receivedPayload = client.getReceivedFrames().at(-1)?.payload;
+    expect(receivedPayload).toMatchObject({
       protocol: "udp",
       sourceIp: "192.168.20.53",
       destinationIp: "192.168.10.10",
       payload: { sourcePort: 53, destinationPort: 53000 },
     });
-    expect(JSON.parse((client.getReceivedFrames().at(-1)?.payload as { payload: { payload: string } }).payload.payload)).toEqual({
+    expect(JSON.parse((receivedPayload as { payload: { payload: string } }).payload.payload)).toEqual({
       status: "resolved",
       records: [{ name: "portal.lab.test", type: "A", value: "192.168.20.80", ttl: 120 }],
     });
   });
-
 
   it("routes an HTTP TCP request and its response across routed VLANs", () => {
     const topology = new NetworkTopology();
