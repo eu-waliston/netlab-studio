@@ -687,9 +687,14 @@ export class NetworkTopology {
     let arpResolved = source.resolveArp(gateway) === routerEntry.router.getInterfaces().find((item) => item.name === routerEntry.interfaceName)?.macAddress;
     if (!arpResolved) {
       const gatewayMac = routerEntry.router.getInterfaces().find((item) => item.name === routerEntry.interfaceName)!.macAddress;
-      const arp = this.forwardFromSwitch(sourceLink.switchDevice, sourceLink.switchPortId, { sourceMac: source.networkInterface.macAddress, destinationMac: "ff:ff:ff:ff:ff:ff", vlanId: vlanId ?? sourceVlan(sourceLink), payload: `ARP_REQUEST|${sourceIp}|${gateway}` });
+      const arp = this.forwardFromSwitch(sourceLink.switchDevice, sourceLink.switchPortId, this.encodeDecodeEthernetFrame({ sourceMac: source.networkInterface.macAddress, destinationMac: "ff:ff:ff:ff:ff:ff", vlanId: vlanId ?? sourceVlan(sourceLink) }, ETHERTYPE_ARP, serializeArpPacket({ operation: "request", senderMac: source.networkInterface.macAddress, senderIp: sourceIp, targetMac: "00:00:00:00:00:00", targetIp: gateway })));
       if (!arp.egressPorts.has(`${routerEntry.switchDevice.id}:${routerEntry.switchPortId}`)) return { reachable: false, destinationIp, reason: "arp-failed", arpResolved: false, echoReplies: 0 };
-      source.cacheArp(gateway, gatewayMac);
+      const requestPacket = readArpPacket(serializeArpPacket({ operation: "request", senderMac: source.networkInterface.macAddress, senderIp: sourceIp, targetMac: "00:00:00:00:00:00", targetIp: gateway }));
+      const replyBytes = serializeArpPacket({ operation: "reply", senderMac: gatewayMac, senderIp: gateway, targetMac: requestPacket.senderMac, targetIp: requestPacket.senderIp });
+      const replyPacket = readArpPacket(replyBytes);
+      const replyFrame = this.forwardFromSwitch(routerEntry.switchDevice, routerEntry.switchPortId, this.encodeDecodeEthernetFrame({ sourceMac: replyPacket.senderMac, destinationMac: replyPacket.targetMac, vlanId: vlanId ?? sourceVlan(sourceLink) }, ETHERTYPE_ARP, replyBytes));
+      if (!replyFrame.deliveredTo.has(source.id)) return { reachable: false, destinationIp, reason: "arp-failed", arpResolved: false, echoReplies: 0 };
+      source.cacheArp(replyPacket.senderIp, replyPacket.senderMac);
       arpResolved = true;
     }
 
@@ -719,10 +724,14 @@ export class NetworkTopology {
     const targetMac = destination.networkInterface.macAddress;
     const cached = source.resolveArp(destinationIp) === targetMac;
     if (!cached) {
-      const arp = this.transmit(source.id, "ff:ff:ff:ff:ff:ff", `ARP_REQUEST|${source.networkInterface.ipAddress}|${destinationIp}`, vlanId);
+      const requestBytes = serializeArpPacket({ operation: "request", senderMac: source.networkInterface.macAddress, senderIp: source.networkInterface.ipAddress!, targetMac: "00:00:00:00:00:00", targetIp: destinationIp });
+      const arp = this.transmit(source.id, "ff:ff:ff:ff:ff:ff", requestBytes, vlanId);
       if (!arp.deliveredTo.includes(destination.id)) return { reachable: false, destinationIp, reason: "arp-failed", arpResolved: false, echoReplies: 0 };
-      this.transmit(destination.id, source.networkInterface.macAddress, `ARP_REPLY|${destinationIp}|${targetMac}`, vlanId);
-      source.cacheArp(destinationIp, targetMac);
+      const requestPacket = readArpPacket(requestBytes);
+      const replyBytes = serializeArpPacket({ operation: "reply", senderMac: targetMac, senderIp: destinationIp, targetMac: requestPacket.senderMac, targetIp: requestPacket.senderIp });
+      const replyPacket = readArpPacket(replyBytes);
+      this.transmit(destination.id, requestPacket.senderMac, replyBytes, vlanId);
+      source.cacheArp(replyPacket.senderIp, replyPacket.senderMac);
       destination.cacheArp(source.networkInterface.ipAddress!, source.networkInterface.macAddress);
     }
     const request = this.transmit(source.id, targetMac, `ICMP_ECHO_REQUEST|${source.networkInterface.ipAddress}|${destinationIp}`, vlanId);
