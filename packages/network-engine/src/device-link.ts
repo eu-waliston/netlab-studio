@@ -1,7 +1,7 @@
 import type { EthernetFrame, FrameForwardingResult, PortStatus } from "./types.js";
 import { readEthernetFrame, serializeEthernetFrame, ETHERTYPE_ARP, ETHERTYPE_IPV4 } from "./ethernet-wire.js";
 import { readArpPacket, serializeArpPacket } from "./arp-wire.js";
-import { serializeIpv4Packet } from "./wire.js";
+import { readSerializedIpv4Packet, serializeIpv4Packet } from "./wire.js";
 import { SwitchCore } from "./switch-core.js";
 import { RouterCore } from "./router-core.js";
 import type { NatPacket, NatTranslation } from "./nat.js";
