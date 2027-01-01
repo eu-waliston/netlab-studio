@@ -1,5 +1,6 @@
 import { DnsServer, HttpService, type DnsLookupResult, type DnsRecordType, type HttpRequest, type HttpResponse } from "./services.js";
 import { TransportCore, type TransportEndpoint } from "./transport.js";
+import { createIpv4Packet, type Ipv4Packet } from "./packet.js";
 
 /**
  * Binds the in-memory DNS and HTTP application services to the deterministic
@@ -31,6 +32,23 @@ export class NetworkServiceHost {
     const response = this.dnsResponses.get(key);
     this.dnsResponses.delete(key);
     return response;
+  }
+
+  takeDnsResponsePacket(sourceIp: string, sourcePort = 53000, identification = 0): Ipv4Packet | undefined {
+    const response = this.takeDnsResponse(sourceIp, sourcePort);
+    if (!response) return undefined;
+    return createIpv4Packet({
+      sourceIp: this.ipAddress,
+      destinationIp: sourceIp,
+      ttl: 64,
+      identification,
+      protocol: "udp",
+      payload: {
+        sourcePort: 53,
+        destinationPort: sourcePort,
+        payload: JSON.stringify(response),
+      },
+    });
   }
 
   queryDns(sourceIp: string, name: string, type: DnsRecordType = "A"): DnsLookupResult {
