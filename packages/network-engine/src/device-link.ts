@@ -100,6 +100,15 @@ export class NetworkLink {
   }
 }
 
+export interface SwitchLink {
+  id: string;
+  firstSwitch: SwitchCore;
+  firstPortId: string;
+  secondSwitch: SwitchCore;
+  secondPortId: string;
+  status: PortStatus;
+}
+
 export interface PingResult {
   reachable: boolean;
   destinationIp: string;
@@ -118,6 +127,8 @@ export class NetworkTopology {
   private readonly switches = new Map<string, SwitchCore>();
   private readonly links = new Map<string, NetworkLink>();
   private readonly portLinks = new Map<string, NetworkLink>();
+  private readonly switchLinks = new Map<string, SwitchLink>();
+  private readonly switchPortLinks = new Map<string, SwitchLink>();
   private readonly routers = new Map<string, RouterCore>();
   private readonly routerPorts = new Map<string, { router: RouterCore; interfaceName: string; switchDevice: SwitchCore; switchPortId: string; status: PortStatus }>();
 
@@ -139,7 +150,8 @@ export class NetworkTopology {
     if (!iface) throw new Error(`Router interface ${interfaceName} does not exist`);
     const key = `${switchId}:${switchPortId}`;
     if (this.portLinks.has(key)) throw new Error(`Switch port ${switchPortId} is already connected`);
-    const existingRouterPort = [...this.routerPorts.values()].filter((link) => `${link.switchDevice.id}:${link.switchPortId}` === key);\n    if (existingRouterPort.some((link) => link.router.id !== routerId || link.switchDevice.id !== switchId)) throw new Error(`Switch port ${switchPortId} is already connected`);
+    const existingRouterPort = [...this.routerPorts.values()].filter((link) => `${link.switchDevice.id}:${link.switchPortId}` === key);
+    if (existingRouterPort.some((link) => link.router.id !== routerId || link.switchDevice.id !== switchId)) throw new Error(`Switch port ${switchPortId} is already connected`);
     if ([...this.routerPorts.values()].some((link) => link.router.id === routerId && link.interfaceName === interfaceName)) throw new Error(`Router interface ${interfaceName} is already connected`);
     const port = switchDevice.getPorts().find((item) => item.id === switchPortId);
     if (!port) throw new Error(`Switch port ${switchPortId} does not exist`);
@@ -166,6 +178,46 @@ export class NetworkTopology {
         physicalPortHasActiveInterface ? "up" : "down",
       );
     }
+  }
+
+  connectSwitches(firstSwitchId: string, firstPortId: string, secondSwitchId: string, secondPortId: string, linkId = `switch-link-${this.switchLinks.size + 1}`): SwitchLink {
+    const firstSwitch = this.requireSwitch(firstSwitchId);
+    const secondSwitch = this.requireSwitch(secondSwitchId);
+    if (firstSwitchId === secondSwitchId) throw new Error("A switch cannot connect to itself");
+    if (this.switchLinks.has(linkId)) throw new Error(`Switch link ${linkId} already exists`);
+    const firstKey = `${firstSwitchId}:${firstPortId}`;
+    const secondKey = `${secondSwitchId}:${secondPortId}`;
+    if (this.portLinks.has(firstKey) || this.switchPortLinks.has(firstKey)) throw new Error(`Switch port ${firstPortId} is already connected`);
+    if (this.portLinks.has(secondKey) || this.switchPortLinks.has(secondKey)) throw new Error(`Switch port ${secondPortId} is already connected`);
+    const firstPort = firstSwitch.getPorts().find((port) => port.id === firstPortId);
+    const secondPort = secondSwitch.getPorts().find((port) => port.id === secondPortId);
+    if (!firstPort || !secondPort) throw new Error("Switch link references an unknown port");
+    if (firstPort.mode !== "trunk" || secondPort.mode !== "trunk") throw new Error("Both switch ports must be configured as trunks");
+    if (!firstPort.allowedVlans.some((vlan) => secondPort.allowedVlans.includes(vlan))) throw new Error("Switch trunks must share at least one allowed VLAN");
+    const link: SwitchLink = { id: linkId, firstSwitch, firstPortId, secondSwitch, secondPortId, status: "up" };
+    firstSwitch.setPortOperationalStatus(firstPortId, "up");
+    secondSwitch.setPortOperationalStatus(secondPortId, "up");
+    this.switchLinks.set(linkId, link);
+    this.switchPortLinks.set(firstKey, link);
+    this.switchPortLinks.set(secondKey, link);
+    return link;
+  }
+
+  setSwitchLinkStatus(linkId: string, status: PortStatus): void {
+    const link = this.switchLinks.get(linkId);
+    if (!link) throw new Error(`Switch link ${linkId} does not exist`);
+    link.status = status;
+    link.firstSwitch.setPortOperationalStatus(link.firstPortId, status);
+    link.secondSwitch.setPortOperationalStatus(link.secondPortId, status);
+  }
+
+  disconnectSwitches(linkId: string): void {
+    const link = this.switchLinks.get(linkId);
+    if (!link) throw new Error(`Switch link ${linkId} does not exist`);
+    this.setSwitchLinkStatus(linkId, "down");
+    this.switchPortLinks.delete(`${link.firstSwitch.id}:${link.firstPortId}`);
+    this.switchPortLinks.delete(`${link.secondSwitch.id}:${link.secondPortId}`);
+    this.switchLinks.delete(linkId);
   }
 
   addDevice(device: VirtualPc): void {
@@ -202,26 +254,37 @@ export class NetworkTopology {
 
   transmit(sourceDeviceId: string, destinationMac: string, payload = "", vlanId?: number): TransmissionResult {
     const source = this.requireDevice(sourceDeviceId);
-    const link = [...this.links.values()].find((candidate) => candidate.device.id === sourceDeviceId);
-    if (!link || link.getStatus() !== "up" || source.networkInterface.status !== "up") {
-      throw new Error(`Device ${sourceDeviceId} is not connected`);
+    const sourceLink = [...this.links.values()].find((candidate) => candidate.device.id === sourceDeviceId);
+    if (!sourceLink || sourceLink.getStatus() !== "up" || source.networkInterface.status !== "up") throw new Error(`Device ${sourceDeviceId} is not connected`);
+    const frame: EthernetFrame = { sourceMac: source.networkInterface.macAddress, destinationMac: normalizeMac(destinationMac), payload, ...(vlanId === undefined ? {} : { vlanId }) };
+    const initial = sourceLink.switchDevice.forwardFrame(sourceLink.switchPortId, frame);
+    const deliveredTo = new Set<string>();
+    const visitedSwitches = new Set<string>([sourceLink.switchDevice.id]);
+    const queue: Array<{ switchDevice: SwitchCore; forwarding: FrameForwardingResult }> = [{ switchDevice: sourceLink.switchDevice, forwarding: initial }];
+    while (queue.length > 0) {
+      const current = queue.shift()!;
+      for (const egress of current.forwarding.egress) {
+        const portKey = `${current.switchDevice.id}:${egress.portId}`;
+        const endpoint = this.portLinks.get(portKey);
+        if (endpoint?.getStatus() === "up") {
+          if (endpoint.device.id !== sourceDeviceId) {
+            endpoint.device.receive({ ...frame, vlanId: egress.vlanId });
+            deliveredTo.add(endpoint.device.id);
+          }
+          continue;
+        }
+        const switchLink = this.switchPortLinks.get(portKey);
+        if (!switchLink || switchLink.status !== "up") continue;
+        const isFirst = switchLink.firstSwitch.id === current.switchDevice.id && switchLink.firstPortId === egress.portId;
+        const nextSwitch = isFirst ? switchLink.secondSwitch : switchLink.firstSwitch;
+        const nextPortId = isFirst ? switchLink.secondPortId : switchLink.firstPortId;
+        if (visitedSwitches.has(nextSwitch.id)) continue;
+        visitedSwitches.add(nextSwitch.id);
+        const nextForwarding = nextSwitch.forwardFrame(nextPortId, { ...frame, vlanId: egress.vlanId });
+        queue.push({ switchDevice: nextSwitch, forwarding: nextForwarding });
+      }
     }
-    const frame: EthernetFrame = {
-      sourceMac: source.networkInterface.macAddress,
-      destinationMac: normalizeMac(destinationMac),
-      payload,
-      ...(vlanId === undefined ? {} : { vlanId }),
-    };
-    const forwarding = link.switchDevice.forwardFrame(link.switchPortId, frame);
-    const deliveredTo: string[] = [];
-    for (const egress of forwarding.egress) {
-      const targetLink = this.portLinks.get(`${link.switchDevice.id}:${egress.portId}`);
-      if (!targetLink || targetLink.getStatus() !== "up") continue;
-      if (targetLink.device.id === sourceDeviceId) continue;
-      targetLink.device.receive({ ...frame, vlanId: forwarding.vlanId });
-      deliveredTo.push(targetLink.device.id);
-    }
-    return { forwarding, deliveredTo };
+    return { forwarding: initial, deliveredTo: [...deliveredTo] };
   }
 
 
@@ -240,10 +303,7 @@ export class NetworkTopology {
     if (destination.id === sourceDeviceId) return { reachable: true, destinationIp, reason: "echo-reply", arpResolved: true, echoReplies: 1 };
 
     const sameSubnet = sourceMask ? isSameSubnet(sourceIp, destinationIp, sourceMask) : sourceLink.switchDevice.id === destinationLink.switchDevice.id;
-    if (sameSubnet) {
-      if (sourceLink.switchDevice.id !== destinationLink.switchDevice.id) return { reachable: false, destinationIp, reason: "host-unreachable", arpResolved: false, echoReplies: 0 };
-      return this.pingOnLocalSegment(source, destination, destinationIp, vlanId);
-    }
+    if (sameSubnet) return this.pingOnLocalSegment(source, destination, destinationIp, vlanId);
 
     const gateway = source.networkInterface.defaultGateway;
     if (!gateway) return { reachable: false, destinationIp, reason: "host-unreachable", arpResolved: false, echoReplies: 0 };
