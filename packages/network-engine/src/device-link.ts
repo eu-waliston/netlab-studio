@@ -89,7 +89,15 @@ export class NetworkLink {
   }
 }
 
-export interface PingResult {\n  reachable: boolean;\n  destinationIp: string;\n  reason: "echo-reply" | "host-unreachable" | "arp-failed" | "echo-timeout";\n  arpResolved: boolean;\n  echoReplies: number;\n}\n\nexport interface TransmissionResult {
+export interface PingResult {
+  reachable: boolean;
+  destinationIp: string;
+  reason: "echo-reply" | "host-unreachable" | "arp-failed" | "echo-timeout";
+  arpResolved: boolean;
+  echoReplies: number;
+}
+
+export interface TransmissionResult {
   forwarding: FrameForwardingResult;
   deliveredTo: string[];
 }
@@ -203,7 +211,8 @@ export class NetworkTopology {
     const echoReplies = reply.deliveredTo.includes(sourceDeviceId) ? 1 : 0;
     return { reachable: echoReplies === 1, destinationIp, reason: echoReplies ? "echo-reply" : "echo-timeout", arpResolved, echoReplies };
   }
-\n  getDevices(): VirtualPc[] { return [...this.devices.values()]; }
+
+  getDevices(): VirtualPc[] { return [...this.devices.values()]; }
   getLinks(): LinkSnapshot[] { return [...this.links.values()].map((link) => link.snapshot()); }
 
   private requireDevice(id: string): VirtualPc {
