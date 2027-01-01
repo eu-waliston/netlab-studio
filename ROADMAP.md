@@ -47,8 +47,8 @@ Este documento separa o que já existe do que ainda precisa ser construído. O p
 - [ ] Parser CLI com modos user/privileged/config/interface e histórico.
 - [ ] Comandos show, configure, interface, VLAN, trunk, routing, ACL, NAT, DHCP e troubleshooting.
 - [ ] CLI deve alterar o mesmo estado usado pela topologia visual e pelo motor.
-- [ ] Editor 2D de topologia com drag-and-drop, portas, cabos e validação.
-- [ ] Workspace 3D sincronizado com o mesmo estado da simulação.
+- [x] Editor 2D MVP de topologia com drag-and-drop, criação de links, inspetor, importação/exportação JSON e validação pelo network-engine. Configuração visual avançada de portas/VLANs permanece pendente.
+- [ ] Workspace 3D real sincronizado com o mesmo estado da simulação (o editor atual oferece apenas uma prévia 2.5D em perspectiva CSS; renderer 3D ainda pendente).
 - [ ] Inspetor de pacotes, timeline, logs, tabela MAC, ARP, rotas, ACL, NAT e serviços.
 - [ ] Simulação passo a passo, pausa, avanço de eventos e reset.
 
