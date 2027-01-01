@@ -29,6 +29,23 @@ describe("structured IPv4 forwarding", () => {
     expect(result.natApplied).toBe(true);
     expect(result.forwardedPacket?.sourceIp).toBe("203.0.113.1");
   });
+  it("creates an ICMP destination-unreachable response when no route exists", () => {
+    const router = new RouterCore();
+    router.addInterface({ name: "lan", ipAddress: "10.0.0.1", subnetMask: "255.255.255.0", macAddress: "02:00:00:00:00:01" });
+    const packet = createIpv4Packet({
+      sourceIp: "10.0.0.2", destinationIp: "198.51.100.9", ttl: 32, identification: 9,
+      protocol: "udp", payload: { sourcePort: 40000, destinationPort: 443, payload: "hello" },
+    });
+    const result = forwardStructuredIpv4Packet(router, "lan", packet);
+    expect(result.reason).toBe("no-route");
+    expect(result.icmpErrorPacket).toMatchObject({
+      sourceIp: "10.0.0.1",
+      destinationIp: "10.0.0.2",
+      protocol: "icmp",
+      payload: { type: "destination-unreachable", code: 0 },
+    });
+  });
+
   it("rejects packets whose TTL expires", () => {
     const router = new RouterCore();
     router.addInterface({ name: "lan", ipAddress: "10.0.0.1", subnetMask: "255.255.255.0", macAddress: "02:00:00:00:00:01" });
