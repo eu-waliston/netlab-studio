@@ -80,8 +80,6 @@ export function compileTopology(document: TopologyDocument): NetworkTopology {
   document.links.forEach((link) => {
     const sourceSwitch = switches.get(link.source);
     const targetSwitch = switches.get(link.target);
-    const sourceHost = hosts.get(link.source);
-    const targetHost = hosts.get(link.target);
 
     if (sourceSwitch && targetSwitch) {
       const firstPort = nextPort(link.source);
