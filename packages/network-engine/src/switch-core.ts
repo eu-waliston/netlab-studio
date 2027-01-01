@@ -1,4 +1,4 @@
-import type { MacAddressEntry, NetworkPort, PortStatus, VirtualSwitchSnapshot, Vlan } from "./types.js";
+import type { EthernetFrame, FrameForwardingResult, MacAddressEntry, NetworkPort, PortStatus, VirtualSwitchSnapshot, Vlan } from "./types.js";
 
 export class SwitchCore {
   private readonly vlans = new Map<number, Vlan>();
@@ -128,6 +128,73 @@ export class SwitchCore {
       removed += 1;
     }
     return removed;
+  }
+
+
+  forwardFrame(ingressPortName: string, frame: EthernetFrame): FrameForwardingResult {
+    const ingress = this.requirePort(ingressPortName);
+    if (ingress.adminStatus !== "up" || ingress.operationalStatus !== "up") {
+      throw new Error(`Ingress port ${ingressPortName} is down`);
+    }
+
+    const sourceMac = this.normalizeMacAddress(frame.sourceMac);
+    const destinationMac = this.normalizeMacAddress(frame.destinationMac);
+    if ((parseInt(sourceMac.slice(0, 2), 16) & 1) !== 0) {
+      throw new Error("Source MAC address must be unicast");
+    }
+
+    const vlanId = ingress.mode === "access"
+      ? ingress.accessVlan
+      : frame.vlanId;
+    if (vlanId === undefined) throw new Error("A VLAN ID is required on trunk ingress");
+    this.requireVlan(vlanId);
+    if (ingress.mode === "access" && frame.vlanId !== undefined && frame.vlanId !== vlanId) {
+      throw new Error(`Access port ${ingressPortName} does not accept tagged VLAN ${frame.vlanId}`);
+    }
+    if (ingress.mode === "trunk" && !ingress.allowedVlans.includes(vlanId)) {
+      throw new Error(`Trunk port ${ingressPortName} does not allow VLAN ${vlanId}`);
+    }
+
+    this.learnMacAddress(sourceMac, vlanId, ingressPortName);
+
+    const isBroadcast = destinationMac === "ff:ff:ff:ff:ff:ff";
+    const isMulticast = !isBroadcast && (parseInt(destinationMac.slice(0, 2), 16) & 1) !== 0;
+    const destination = isBroadcast || isMulticast ? null : this.lookupMacAddress(destinationMac, vlanId);
+    let reason: FrameForwardingResult["reason"];
+    let candidates: NetworkPort[];
+
+    if (destination && destination.portId === ingressPortName) {
+      reason = "same-port";
+      candidates = [];
+    } else if (destination) {
+      reason = "known-unicast";
+      candidates = [this.requirePort(destination.portId)];
+    } else {
+      reason = isBroadcast ? "broadcast" : isMulticast ? "multicast" : "unknown-unicast";
+      candidates = [...this.ports.values()].filter((port) => port.id !== ingressPortName);
+    }
+
+    const egress = candidates
+      .filter((port) => port.adminStatus === "up" && port.operationalStatus === "up")
+      .filter((port) => port.mode === "access"
+        ? port.accessVlan === vlanId
+        : port.allowedVlans.includes(vlanId))
+      .map((port) => ({ portId: port.id, vlanId, tagged: port.mode === "trunk" }));
+
+    if (candidates.length > 0 && egress.length === 0 && reason !== "same-port") {
+      reason = "no-eligible-egress";
+    }
+
+    return {
+      switchId: this.id,
+      ingressPortId: ingressPortName,
+      vlanId,
+      sourceMac,
+      destinationMac,
+      reason,
+      learned: true,
+      egress,
+    };
   }
 
   getVlans(): Vlan[] {
