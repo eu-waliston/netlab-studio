@@ -119,6 +119,55 @@ describe("NetworkTopology structured IPv4 forwarding", () => {
     });
   });
 
+  it("returns ICMP destination-unreachable to the source host when no route exists", () => {
+    const { topology, client } = createRoutedTopology();
+    const packet = createIpv4Packet({
+      sourceIp: "192.168.10.10",
+      destinationIp: "198.51.100.9",
+      ttl: 32,
+      identification: 31,
+      protocol: "udp",
+      payload: { sourcePort: 53002, destinationPort: 443, payload: "unreachable" },
+    });
+
+    const result = topology.forwardIpv4Packet("r1", "G0/0.10", packet);
+
+    expect(result.forwarding).toMatchObject({ forwarded: false, reason: "no-route" });
+    expect(result.forwarding.icmpErrorPacket).toMatchObject({
+      protocol: "icmp",
+      sourceIp: "192.168.10.1",
+      destinationIp: "192.168.10.10",
+      payload: { type: "destination-unreachable", code: 0 },
+    });
+    expect(result.deliveredTo).toEqual([client.id]);
+    expect(client.getReceivedFrames()).toHaveLength(1);
+    expect(client.getReceivedFrames()[0]?.payload).toMatchObject({
+      protocol: "icmp",
+      payload: { type: "destination-unreachable" },
+    });
+  });
+
+  it("returns ICMP time-exceeded to the source host when TTL is exhausted", () => {
+    const { topology, client } = createRoutedTopology();
+    const packet = createIpv4Packet({
+      sourceIp: "192.168.10.10",
+      destinationIp: "192.168.20.20",
+      ttl: 1,
+      identification: 32,
+      protocol: "icmp",
+      payload: { type: "echo-request", identifier: 7, sequence: 1 },
+    });
+
+    const result = topology.forwardIpv4Packet("r1", "G0/0.10", packet);
+
+    expect(result.forwarding).toMatchObject({ forwarded: false, reason: "ttl-expired" });
+    expect(result.forwarding.icmpErrorPacket).toMatchObject({
+      protocol: "icmp",
+      payload: { type: "time-exceeded", code: 0 },
+    });
+    expect(result.deliveredTo).toEqual([client.id]);
+  });
+
   it("does not deliver packets rejected by router ACLs", () => {
     const { topology, router, server } = createRoutedTopology();
     const packet = createIpv4Packet({
