@@ -1,4 +1,5 @@
 import type { EthernetFrame, FrameForwardingResult, PortStatus } from "./types.js";
+import { readEthernetFrame } from "./ethernet-wire.js";
 import { SwitchCore } from "./switch-core.js";
 import { RouterCore } from "./router-core.js";
 import type { NatPacket, NatTranslation } from "./nat.js";
@@ -359,6 +360,13 @@ export class NetworkTopology {
     return { forwarding: initial, deliveredTo: [...deliveredTo] };
   }
 
+
+  /** Decodes an Ethernet II byte frame and forwards its contents through the same switching path as transmit(). */
+  transmitSerializedFrame(sourceDeviceId: string, bytes: Uint8Array): TransmissionResult & { etherType: number; serializedFrame: Uint8Array } {
+    const decoded = readEthernetFrame(bytes);
+    const result = this.transmit(sourceDeviceId, decoded.frame.destinationMac, decoded.payload, decoded.frame.vlanId);
+    return { ...result, etherType: decoded.etherType, serializedFrame: bytes.slice() };
+  }
 
   private forwardFromSwitch(
     startSwitch: SwitchCore,
