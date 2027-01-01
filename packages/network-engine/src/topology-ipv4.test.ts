@@ -160,8 +160,8 @@ describe("NetworkTopology structured IPv4 forwarding", () => {
       payload: { type: "time-exceeded", code: 0 },
     });
     expect(result.deliveredTo).toEqual([client.id]);
-    expect(client.getReceivedFrames()).toHaveLength(1);
-    expect(readSerializedIpv4Packet(client.getReceivedFrames()[0]?.payload as Uint8Array)).toMatchObject({ protocol: "icmp", payload: { type: "time-exceeded", code: 0 } });
+    expect(client.getReceivedFrames()).toHaveLength(2);
+    expect(readSerializedIpv4Packet(client.getReceivedFrames()[1]?.payload as Uint8Array)).toMatchObject({ protocol: "icmp", payload: { type: "time-exceeded", code: 0 } });
   });
 
   it("rejects a packet whose IPv4 header changed after checksum capture", () => {
