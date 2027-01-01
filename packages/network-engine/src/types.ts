@@ -35,13 +35,13 @@ export interface VirtualSwitchSnapshot {
   macAddressTable: MacAddressEntry[];
 }
 
-
 export interface EthernetFrame {
   sourceMac: string;
   destinationMac: string;
   /** Required on trunk ingress; optional on access ingress. */
   vlanId?: number;
-  payload?: string;
+  /** Payload is opaque to the switching layer and may be a protocol packet or application data. */
+  payload?: unknown;
 }
 
 export type FrameForwardingReason =
