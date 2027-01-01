@@ -456,7 +456,17 @@ export class NetworkTopology {
 
     const forwarding = forwardStructuredIpv4Packet(router, ingressInterfaceName, packet);
     if (!forwarding.forwarded || !forwarding.forwardedPacket || !forwarding.egressInterface) {
-      return { forwarding, deliveredTo: [] };
+      if (!forwarding.icmpErrorPacket) return { forwarding, deliveredTo: [] };
+      const errorFrame = this.forwardFromSwitch(ingress.switchDevice, ingress.switchPortId, {
+        sourceMac: ingressInterface.macAddress,
+        destinationMac: source.networkInterface.macAddress,
+        vlanId: ingressVlan,
+        payload: forwarding.icmpErrorPacket,
+      });
+      return {
+        forwarding,
+        deliveredTo: errorFrame.deliveredTo.has(source.id) ? [source.id] : [],
+      };
     }
 
     const egress = this.routerPorts.get(`${routerId}:${forwarding.egressInterface}`);
