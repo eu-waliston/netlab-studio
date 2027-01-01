@@ -4,7 +4,7 @@ import type { AclPacket } from "./acl.js";
 
 export interface StructuredForwardingResult {
   forwarded: boolean;
-  reason: "forwarded" | "no-route" | "interface-down" | "acl-denied" | "nat-unmatched" | "ttl-expired" | "unsupported-nat-protocol";
+  reason: "forwarded" | "no-route" | "interface-down" | "acl-denied" | "nat-unmatched" | "ttl-expired" | "unsupported-nat-protocol" | "checksum-invalid";
   ingressInterface: string;
   egressInterface?: string;
   originalPacket: Ipv4Packet;
