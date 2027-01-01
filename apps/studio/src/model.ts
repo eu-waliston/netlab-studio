@@ -1,0 +1,118 @@
+import { NetworkTopology, RouterCore, SwitchCore, VirtualPc } from "@netlab/network-engine";
+
+export type DeviceKind = "pc" | "server" | "switch" | "router";
+export interface StudioNode {
+  id: string;
+  kind: DeviceKind;
+  name: string;
+  x: number;
+  y: number;
+  ip?: string;
+}
+export interface StudioLink {
+  id: string;
+  source: string;
+  target: string;
+}
+export interface TopologyDocument {
+  version: 1;
+  name: string;
+  nodes: StudioNode[];
+  links: StudioLink[];
+}
+export const starterTopology: TopologyDocument = {
+  version: 1,
+  name: "Meu primeiro laboratório",
+  nodes: [
+    { id: "pc-1", kind: "pc", name: "PC-01", x: 120, y: 180, ip: "192.168.10.10" },
+    { id: "sw-1", kind: "switch", name: "SW-01", x: 390, y: 180 },
+    { id: "server-1", kind: "server", name: "SRV-01", x: 670, y: 180, ip: "192.168.10.20" },
+    { id: "r-1", kind: "router", name: "R-01", x: 390, y: 390, ip: "192.168.10.1" }
+  ],
+  links: [
+    { id: "link-1", source: "pc-1", target: "sw-1" },
+    { id: "link-2", source: "sw-1", target: "server-1" },
+    { id: "link-3", source: "sw-1", target: "r-1" }
+  ]
+};
+
+export function compileTopology(document: TopologyDocument): NetworkTopology {
+  const topology = new NetworkTopology();
+  const switches = new Map<string, SwitchCore>();
+  const routers = new Map<string, RouterCore>();
+  const hosts = new Map<string, VirtualPc>();
+
+  document.nodes.forEach((node, index) => {
+    if (node.kind === "switch") {
+      const device = new SwitchCore(node.id, 24, node.name);
+      topology.addSwitch(device);
+      switches.set(node.id, device);
+    } else if (node.kind === "router") {
+      const device = new RouterCore(node.id, node.name);
+      device.addInterface({
+        name: "GigabitEthernet0/0",
+        ipAddress: node.ip ?? `10.0.${index}.1`,
+        subnetMask: "255.255.255.0",
+        macAddress: macFor(index, 1)
+      });
+      topology.addRouter(device);
+      routers.set(node.id, device);
+    } else {
+      const device = new VirtualPc(node.id, macFor(index, 2), node.ip ?? `192.168.10.${index + 10}`);
+      device.configureIpv4({
+        ipAddress: node.ip ?? `192.168.10.${index + 10}`,
+        subnetMask: "255.255.255.0",
+        defaultGateway: "192.168.10.1"
+      });
+      topology.addDevice(device);
+      hosts.set(node.id, device);
+    }
+  });
+
+  const usedPorts = new Map<string, number>();
+  const nextPort = (switchId: string) => {
+    const current = usedPorts.get(switchId) ?? 0;
+    usedPorts.set(switchId, current + 1);
+    if (current >= 24) throw new Error(`Switch ${switchId} exceeded its 24-port capacity`);
+    return `GigabitEthernet0/${current + 1}`;
+  };
+
+  document.links.forEach((link) => {
+    const sourceSwitch = switches.get(link.source);
+    const targetSwitch = switches.get(link.target);
+    const sourceRouter = routers.get(link.source);
+    const targetRouter = routers.get(link.target);
+    const sourceHost = hosts.get(link.source);
+    const targetHost = hosts.get(link.target);
+
+    if (sourceSwitch && targetSwitch) {
+      const firstPort = nextPort(link.source);
+      const secondPort = nextPort(link.target);
+      sourceSwitch.configureTrunkPort(firstPort, [1]);
+      targetSwitch.configureTrunkPort(secondPort, [1]);
+      topology.connectSwitches(link.source, firstPort, link.target, secondPort, link.id);
+      return;
+    }
+    const switchId = sourceSwitch ? link.source : targetSwitch ? link.target : undefined;
+    const switchDevice = switchId ? switches.get(switchId) : undefined;
+    const endpointId = sourceSwitch ? link.target : link.source;
+    const endpointRouter = routers.get(endpointId);
+    const endpointHost = hosts.get(endpointId);
+    if (!switchDevice || (!endpointRouter && !endpointHost)) {
+      throw new Error("Links must connect a switch to a host/router or connect two switches");
+    }
+    const port = nextPort(switchId!);
+    if (endpointRouter) {
+      switchDevice.configureTrunkPort(port, [1]);
+      const ifaceName = "GigabitEthernet0/0";
+      topology.connectRouter(endpointId, switchId!, port, ifaceName);
+    } else if (endpointHost) {
+      topology.connect(endpointId, switchId!, port, link.id);
+    }
+  });
+  return topology;
+}
+
+function macFor(index: number, suffix: number): string {
+  return `02:4e:4c:00:${index.toString(16).padStart(2, "0")}:${suffix.toString(16).padStart(2, "0")}`;
+}
