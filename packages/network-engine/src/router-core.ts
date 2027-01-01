@@ -1,5 +1,6 @@
 import { getIpv4Network, ipv4ToNumber, isInSameSubnet } from "./ipv4.js";
 import type { PortStatus } from "./types.js";
+import { AccessControlList, type AclDecision, type AclDirection, type AclPacket } from "./acl.js";
 
 export interface RouterInterfaceConfig {
   name: string;
@@ -47,11 +48,31 @@ export interface RouteDecision {
 export class RouterCore {
   private readonly interfaces = new Map<string, RouterInterface>();
   private readonly staticRoutes: RouteEntry[] = [];
+  private readonly interfaceAcls = new Map<string, { inbound?: AccessControlList; outbound?: AccessControlList }>();
 
   constructor(readonly id = "router-1", readonly hostname = "Router") {
     if (!id.trim()) throw new Error("Router ID cannot be empty");
   }
 
+  attachAccessList(interfaceName: string, direction: AclDirection, acl: AccessControlList): void {
+    this.requireInterface(interfaceName);
+    const current = this.interfaceAcls.get(interfaceName) ?? {};
+    if (current[direction]) throw new Error(`An ${direction} ACL is already attached to interface ${interfaceName}`);
+    this.interfaceAcls.set(interfaceName, { ...current, [direction]: acl });
+  }
+  detachAccessList(interfaceName: string, direction: AclDirection): boolean {
+    this.requireInterface(interfaceName);
+    const current = this.interfaceAcls.get(interfaceName);
+    if (!current?.[direction]) return false;
+    const next = { ...current }; delete next[direction];
+    if (!next.inbound && !next.outbound) this.interfaceAcls.delete(interfaceName); else this.interfaceAcls.set(interfaceName, next);
+    return true;
+  }
+  evaluateAccess(interfaceName: string, direction: AclDirection, packet: AclPacket): AclDecision {
+    this.requireInterface(interfaceName);
+    const acl = this.interfaceAcls.get(interfaceName)?.[direction];
+    return acl ? acl.evaluate(packet) : { permitted: true, reason: "no-acl" };
+  }
   addInterface(config: RouterInterfaceConfig): RouterInterface {
     if (!config.name.trim()) throw new Error("Router interface name cannot be empty");
     if (this.interfaces.has(config.name)) throw new Error(`Interface ${config.name} already exists`);
