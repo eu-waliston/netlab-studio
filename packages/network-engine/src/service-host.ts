@@ -26,6 +26,13 @@ export class NetworkServiceHost {
     });
   }
 
+  takeDnsResponse(sourceIp: string, sourcePort = 53000): DnsLookupResult | undefined {
+    const key = endpointKey({ ipAddress: sourceIp, port: sourcePort, protocol: "udp" });
+    const response = this.dnsResponses.get(key);
+    this.dnsResponses.delete(key);
+    return response;
+  }
+
   queryDns(sourceIp: string, name: string, type: DnsRecordType = "A"): DnsLookupResult {
     const sourcePort = 53000;
     const source: TransportEndpoint = { ipAddress: sourceIp, port: sourcePort, protocol: "udp" };
