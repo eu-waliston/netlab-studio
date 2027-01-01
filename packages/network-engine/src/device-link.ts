@@ -1,5 +1,7 @@
 import type { EthernetFrame, FrameForwardingResult, PortStatus } from "./types.js";
 import { readEthernetFrame } from "./ethernet-wire.js";
+import { readArpPacket, serializeArpPacket } from "./arp-wire.js";
+import { serializeIpv4Packet } from "./wire.js";
 import { SwitchCore } from "./switch-core.js";
 import { RouterCore } from "./router-core.js";
 import type { NatPacket, NatTranslation } from "./nat.js";
@@ -457,19 +459,25 @@ export class NetworkTopology {
         sourceMac: source.networkInterface.macAddress,
         destinationMac: "ff:ff:ff:ff:ff:ff",
         vlanId: ingressVlan,
-        payload: `ARP_REQUEST|${source.networkInterface.ipAddress ?? packet.sourceIp}|${ingressInterface.ipAddress}`,
+        payload: serializeArpPacket({ operation: "request", senderMac: source.networkInterface.macAddress, senderIp: source.networkInterface.ipAddress ?? packet.sourceIp, targetMac: "00:00:00:00:00:00", targetIp: ingressInterface.ipAddress }),
       });
       if (!arpRequest.egressPorts.has(`${ingress.switchDevice.id}:${ingress.switchPortId}`)) {
         throw new Error("ARP request did not reach the router ingress interface");
       }
-      source.cacheArp(ingressInterface.ipAddress, ingressInterface.macAddress);
+      const requestBytes = serializeArpPacket({ operation: "request", senderMac: source.networkInterface.macAddress, senderIp: source.networkInterface.ipAddress ?? packet.sourceIp, targetMac: "00:00:00:00:00:00", targetIp: ingressInterface.ipAddress });
+      const request = readArpPacket(requestBytes);
+      const replyBytes = serializeArpPacket({ operation: "reply", senderMac: ingressInterface.macAddress, senderIp: ingressInterface.ipAddress, targetMac: request.senderMac, targetIp: request.senderIp });
+      const reply = readArpPacket(replyBytes);
+      const arpReply = this.forwardFromSwitch(ingress.switchDevice, ingress.switchPortId, { sourceMac: reply.senderMac, destinationMac: reply.targetMac, vlanId: ingressVlan, payload: replyBytes });
+      if (!arpReply.deliveredTo.has(source.id)) throw new Error("Binary ARP reply did not reach the source host");
+      source.cacheArp(reply.senderIp, reply.senderMac);
       ingressArpResolved = true;
     }
     const ingressFrame = this.forwardFromSwitch(sourceLink.switchDevice, sourceLink.switchPortId, {
       sourceMac: source.networkInterface.macAddress,
       destinationMac: source.resolveArp(ingressInterface.ipAddress) ?? ingressInterface.macAddress,
       vlanId: ingressVlan,
-      payload: packet,
+      payload: serializeIpv4Packet(packet),
     });
     if (!ingressFrame.egressPorts.has(`${ingress.switchDevice.id}:${ingress.switchPortId}`)) {
       throw new Error("IPv4 frame did not reach the router ingress interface");
@@ -496,7 +504,7 @@ export class NetworkTopology {
         sourceMac: ingressInterface.macAddress,
         destinationMac: source.networkInterface.macAddress,
         vlanId: ingressVlan,
-        payload: forwarding.icmpErrorPacket,
+        payload: serializeIpv4Packet(forwarding.icmpErrorPacket),
       });
       return {
         forwarding,
@@ -545,7 +553,13 @@ export class NetworkTopology {
       if (!arpRequest.deliveredTo.has(destination.id)) {
         return { forwarding: { ...forwarding, forwarded: false, reason: "no-route", forwardedPacket: undefined }, deliveredTo: [], arp: { ingressResolved: ingressArpResolved, egressResolved: false } };
       }
-      this.routerArpCache.set(routerArpKey, destination.networkInterface.macAddress);
+            const requestBytes = serializeArpPacket({ operation: "request", senderMac: egressInterface.macAddress, senderIp: egressInterface.ipAddress, targetMac: "00:00:00:00:00:00", targetIp: forwarding.forwardedPacket.destinationIp });
+      const request = readArpPacket(requestBytes);
+      const replyBytes = serializeArpPacket({ operation: "reply", senderMac: destination.networkInterface.macAddress, senderIp: destination.networkInterface.ipAddress!, targetMac: request.senderMac, targetIp: request.senderIp });
+      const reply = readArpPacket(replyBytes);
+      const arpReply = this.forwardFromSwitch(destinationLink.switchDevice, destinationLink.switchPortId, { sourceMac: reply.senderMac, destinationMac: reply.targetMac, vlanId: egressVlan, payload: replyBytes });
+      if (!arpReply.egressPorts.has(egress.switchDevice.id + ":" + egress.switchPortId)) return { forwarding: { ...forwarding, forwarded: false, reason: "no-route", forwardedPacket: undefined }, deliveredTo: [], arp: { ingressResolved: ingressArpResolved, egressResolved: false } };
+      this.routerArpCache.set(routerArpKey, reply.senderMac);
       egressArpResolved = true;
     }
 
@@ -553,7 +567,7 @@ export class NetworkTopology {
       sourceMac: egressInterface.macAddress,
       destinationMac: this.routerArpCache.get(routerArpKey)!,
       vlanId: egressVlan,
-      payload: forwarding.forwardedPacket,
+      payload: serializeIpv4Packet(forwarding.forwardedPacket),
     });
     const deliveredTo = egressFrame.deliveredTo.has(destination.id) ? [destination.id] : [];
     const transportHost = this.transportHosts.get(destination.id);
