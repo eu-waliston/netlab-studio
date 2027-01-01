@@ -1,4 +1,4 @@
-import { decrementIpv4Ttl, rewriteIpv4Packet, type Ipv4Packet, type TcpSegment, type UdpDatagram } from "./packet.js";
+import { createIpv4Packet, decrementIpv4Ttl, rewriteIpv4Packet, type IcmpMessage, type Ipv4Packet, type TcpSegment, type UdpDatagram } from "./packet.js";
 import type { RouterCore } from "./router-core.js";
 import type { AclPacket } from "./acl.js";
 
@@ -10,6 +10,29 @@ export interface StructuredForwardingResult {
   originalPacket: Ipv4Packet;
   forwardedPacket?: Ipv4Packet;
   natApplied: boolean;
+  icmpErrorPacket?: Ipv4Packet;
+}
+
+function createRoutingError(router: RouterCore, ingressInterface: string, originalPacket: Ipv4Packet, type: IcmpMessage["type"], code: number): Ipv4Packet {
+  const sourceIp = router.getInterfaces().find((item) => item.name === ingressInterface)?.ipAddress;
+  if (!sourceIp) throw new Error(`Router ingress interface ${ingressInterface} has no IPv4 address`);
+  return createIpv4Packet({
+    sourceIp,
+    destinationIp: originalPacket.sourceIp,
+    ttl: 64,
+    identification: originalPacket.identification,
+    protocol: "icmp",
+    payload: {
+      type,
+      code,
+      data: JSON.stringify({
+        sourceIp: originalPacket.sourceIp,
+        destinationIp: originalPacket.destinationIp,
+        protocol: originalPacket.protocol,
+        identification: originalPacket.identification,
+      }),
+    },
+  });
 }
 
 /** Applies router ACL, NAT/PAT, route lookup and TTL processing to a typed IPv4 packet. */
@@ -46,8 +69,11 @@ export function forwardStructuredIpv4Packet(router: RouterCore, ingressInterface
   }
   const route = router.route(candidate.destinationIp);
   if (!route.reachable || !route.egressInterface) {
-    return { forwarded: false, reason: route.reason === "interface-down" ? "interface-down" : "no-route",
-      ingressInterface, originalPacket: packet, natApplied };
+    const reason = route.reason === "interface-down" ? "interface-down" : "no-route";
+    return {
+      forwarded: false, reason, ingressInterface, originalPacket: packet, natApplied,
+      icmpErrorPacket: createRoutingError(router, ingressInterface, packet, "destination-unreachable", reason === "interface-down" ? 1 : 0),
+    };
   }
   const egressTransport = candidate.payload as TcpSegment | UdpDatagram;
   if (!router.evaluateAccess(route.egressInterface, "outbound", {
