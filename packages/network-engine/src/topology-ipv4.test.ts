@@ -166,10 +166,15 @@ describe("NetworkTopology structured IPv4 forwarding", () => {
       payload: { type: "time-exceeded", code: 0 },
     });
     expect(result.deliveredTo).toEqual([client.id]);
+    expect(client.getReceivedFrames()).toHaveLength(1);
+    expect(client.getReceivedFrames()[0]?.payload).toMatchObject({
+      protocol: "icmp",
+      payload: { type: "time-exceeded", code: 0 },
+    });
   });
 
-  it("does not deliver packets rejected by router ACLs", () => {
-    const { topology, router, server } = createRoutedTopology();
+  it("returns ICMP destination-unreachable when the selected egress interface is down", () => {
+    const { topology, router, client, server } = createRoutedTopology();
     const packet = createIpv4Packet({
       sourceIp: "192.168.10.10",
       destinationIp: "192.168.20.20",
@@ -180,8 +185,13 @@ describe("NetworkTopology structured IPv4 forwarding", () => {
     });
     router.setInterfaceStatus("G0/0.20", "down");
     const result = topology.forwardIpv4Packet("r1", "G0/0.10", packet);
-    expect(result.forwarding).toMatchObject({ forwarded: false, reason: "interface-down" });
-    expect(result.deliveredTo).toEqual([]);
+    expect(result.forwarding).toMatchObject({
+      forwarded: false,
+      reason: "interface-down",
+      icmpErrorPacket: { protocol: "icmp", payload: { type: "destination-unreachable", code: 1 } },
+    });
+    expect(result.deliveredTo).toEqual([client.id]);
+    expect(client.getReceivedFrames()).toHaveLength(1);
     expect(server.getReceivedFrames()).toHaveLength(0);
   });
 });
