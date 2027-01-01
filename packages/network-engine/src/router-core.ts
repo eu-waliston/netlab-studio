@@ -1,4 +1,4 @@
-import { getIpv4Network, getPrefixLength, ipv4ToNumber, isInSameSubnet } from "./ipv4.js";
+import { getIpv4Network, ipv4ToNumber, isInSameSubnet } from "./ipv4.js";
 import type { PortStatus } from "./types.js";
 
 export interface RouterInterfaceConfig {
@@ -57,6 +57,10 @@ export class RouterCore {
     if (this.interfaces.has(config.name)) throw new Error(`Interface ${config.name} already exists`);
     const network = getIpv4Network(config.ipAddress, config.subnetMask);
     if (!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(config.macAddress)) throw new Error("Invalid router interface MAC address");
+    if ((parseInt(config.macAddress.slice(0, 2), 16) & 1) !== 0) throw new Error("Router interface MAC must be unicast");
+    if (config.vlanId !== undefined && (!Number.isInteger(config.vlanId) || config.vlanId < 1 || config.vlanId > 4094)) {
+      throw new Error("Router interface VLAN ID must be between 1 and 4094");
+    }
     const iface: RouterInterface = {
       ...config,
       macAddress: config.macAddress.toLowerCase(),
@@ -85,6 +89,10 @@ export class RouterCore {
       route.networkAddress === network.networkAddress && route.prefixLength === network.prefixLength,
     );
     if (existing) throw new Error("A route for this network and prefix already exists");
+    const administrativeDistance = config.administrativeDistance ?? 1;
+    if (!Number.isInteger(administrativeDistance) || administrativeDistance < 1 || administrativeDistance > 255) {
+      throw new Error("Administrative distance must be an integer between 1 and 255");
+    }
     const route: RouteEntry = {
       networkAddress: network.networkAddress,
       subnetMask: config.subnetMask,
@@ -92,7 +100,7 @@ export class RouterCore {
       nextHop: config.nextHop,
       interfaceName: config.interfaceName,
       source: "static",
-      administrativeDistance: config.administrativeDistance ?? 1,
+      administrativeDistance,
     };
     this.staticRoutes.push(route);
     return { ...route };
