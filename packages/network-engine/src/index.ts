@@ -12,3 +12,4 @@ export * from "./transport.js";
 export * from "./forwarding.js";
 export * from "./services.js";
 export * from "./service-host.js";
+export * from "./wire.js";
