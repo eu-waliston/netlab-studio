@@ -1,6 +1,9 @@
 import { getIpv4Network, ipv4ToNumber, isInSameSubnet } from "./ipv4.js";
 import type { PortStatus } from "./types.js";
 import { AccessControlList, type AclDecision, type AclDirection, type AclPacket } from "./acl.js";
+import { NatCore, type NatPacket, type NatTranslation } from "./nat.js";
+
+export type NatInterfaceRole = "inside" | "outside";
 
 export interface RouterInterfaceConfig {
   name: string;
@@ -49,6 +52,8 @@ export class RouterCore {
   private readonly interfaces = new Map<string, RouterInterface>();
   private readonly staticRoutes: RouteEntry[] = [];
   private readonly interfaceAcls = new Map<string, { inbound?: AccessControlList; outbound?: AccessControlList }>();
+  private readonly nat = new NatCore();
+  private readonly natInterfaceRoles = new Map<string, NatInterfaceRole>();
 
   constructor(readonly id = "router-1", readonly hostname = "Router") {
     if (!id.trim()) throw new Error("Router ID cannot be empty");
@@ -73,6 +78,53 @@ export class RouterCore {
     const acl = this.interfaceAcls.get(interfaceName)?.[direction];
     return acl ? acl.evaluate(packet) : { permitted: true, reason: "no-acl" };
   }
+  configureNatInterface(interfaceName: string, role: NatInterfaceRole): void {
+    this.requireInterface(interfaceName);
+    if (role === "outside" && [...this.natInterfaceRoles.entries()].some(([name, current]) => name !== interfaceName && current === "outside")) {
+      throw new Error("Only one NAT outside interface is supported");
+    }
+    this.natInterfaceRoles.set(interfaceName, role);
+  }
+
+  removeNatInterfaceRole(interfaceName: string): boolean {
+    this.requireInterface(interfaceName);
+    return this.natInterfaceRoles.delete(interfaceName);
+  }
+
+  addStaticNatMapping(insideLocalIp: string, insideGlobalIp: string): void {
+    this.nat.addStaticMapping(insideLocalIp, insideGlobalIp);
+  }
+
+  removeStaticNatMapping(insideLocalIp: string): boolean {
+    return this.nat.removeStaticMapping(insideLocalIp);
+  }
+
+  translateNatOutbound(packet: NatPacket): NatTranslation {
+    const inside = [...this.natInterfaceRoles.values()].includes("inside");
+    if (!inside) throw new Error("NAT requires at least one inside interface");
+    const outsideEntry = [...this.natInterfaceRoles.entries()].find(([, role]) => role === "outside");
+    if (!outsideEntry) throw new Error("NAT outside interface is not configured");
+    const outside = this.requireInterface(outsideEntry[0]);
+    if (outside.status !== "up") throw new Error("NAT outside interface is down");
+    return this.nat.translateOutbound(packet, outside.ipAddress);
+  }
+
+  translateNatInbound(packet: NatPacket): NatTranslation | undefined {
+    const outsideEntry = [...this.natInterfaceRoles.entries()].find(([, role]) => role === "outside");
+    if (!outsideEntry) throw new Error("NAT outside interface is not configured");
+    const outside = this.requireInterface(outsideEntry[0]);
+    if (outside.status !== "up") throw new Error("NAT outside interface is down");
+    return this.nat.translateInbound(packet);
+  }
+
+  getNatInterfaceRoles(): Array<{ interfaceName: string; role: NatInterfaceRole }> {
+    return [...this.natInterfaceRoles].map(([interfaceName, role]) => ({ interfaceName, role }));
+  }
+
+  getNatTranslations() { return this.nat.getPatTranslations(); }
+  getStaticNatMappings() { return this.nat.getStaticMappings(); }
+  clearNatTranslations(): void { this.nat.clearPatTranslations(); }
+
   addInterface(config: RouterInterfaceConfig): RouterInterface {
     if (!config.name.trim()) throw new Error("Router interface name cannot be empty");
     if (this.interfaces.has(config.name)) throw new Error(`Interface ${config.name} already exists`);
