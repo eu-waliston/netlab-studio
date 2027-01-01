@@ -533,7 +533,8 @@ export class NetworkTopology {
     });
     const deliveredTo = egressFrame.deliveredTo.has(destination.id) ? [destination.id] : [];
     const transportHost = this.transportHosts.get(destination.id);
-    const transport = deliveredTo.length === 1 && transportHost && forwarding.forwardedPacket.protocol === "udp"
+    const transport = deliveredTo.length === 1 && transportHost
+      && (forwarding.forwardedPacket.protocol === "udp" || forwarding.forwardedPacket.protocol === "tcp")
       ? transportHost.deliverPacket(forwarding.forwardedPacket)
       : undefined;
     return {
