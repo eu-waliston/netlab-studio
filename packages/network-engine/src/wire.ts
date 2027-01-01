@@ -1,6 +1,5 @@
 import {
   calculatePacketChecksums,
-  type PacketChecksums,
 } from "./checksums.js";
 import {
   createIpv4Packet,
@@ -8,6 +7,8 @@ import {
   type IpProtocol,
   type Ipv4Packet,
   type TcpFlag,
+  type TcpSegment,
+  type UdpDatagram,
 } from "./packet.js";
 
 const protocolNumbers: Record<IpProtocol, number> = { icmp: 1, tcp: 6, udp: 17 };
@@ -74,8 +75,8 @@ export function readSerializedIpv4Packet(bytes: Uint8Array): Ipv4Packet {
 }
 
 function serializeTransport(packet: Ipv4Packet): Uint8Array {
-  const payload = packet.payload;
   if (packet.protocol === "tcp") {
+    const payload = packet.payload as TcpSegment;
     const data = encoder.encode(payload.payload);
     const bytes = new Uint8Array(20 + data.length);
     const view = new DataView(bytes.buffer);
@@ -90,6 +91,7 @@ function serializeTransport(packet: Ipv4Packet): Uint8Array {
     return bytes;
   }
   if (packet.protocol === "udp") {
+    const payload = packet.payload as UdpDatagram;
     const data = encoder.encode(payload.payload);
     const bytes = new Uint8Array(8 + data.length);
     const view = new DataView(bytes.buffer);
@@ -99,6 +101,7 @@ function serializeTransport(packet: Ipv4Packet): Uint8Array {
     bytes.set(data, 8);
     return bytes;
   }
+  const payload = packet.payload as IcmpMessage;
   const data = encoder.encode(payload.data ?? "");
   const bytes = new Uint8Array(8 + data.length);
   const view = new DataView(bytes.buffer);
