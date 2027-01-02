@@ -168,17 +168,17 @@ export function Network3DView({ nodes, links, selectedId, onSelect }: Network3DV
       const context = labelCanvas.getContext("2d");
       if (context) {
         context.fillStyle = "#dcefff";
-        context.font = "bold 48px monospace";
+        context.font = "bold 64px monospace";
         context.textAlign = "center";
         context.fillText(node.name, 256, 54);
         context.fillStyle = "#6f91ad";
-        context.font = "26px monospace";
+        context.font = "34px monospace";
         context.fillText(node.ip ?? node.kind.toUpperCase(), 256, 96);
       }
       const labelTexture = new THREE.CanvasTexture(labelCanvas);
       const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTexture, transparent: true, depthTest: false }));
       label.position.set(0, 0.9, 0);
-      label.scale.set(2.35, 0.59, 1);
+      label.scale.set(3.05, 0.76, 1);
       group.add(label);
       group.userData.deviceId = node.id;
       if (index === 0) group.rotation.y = -0.12;

@@ -18,3 +18,56 @@
 .legend-cable{width:17px;height:3px;border-radius:3px;background:#21d9d0;box-shadow:0 0 8px #21d9d0}
 .legend-rack{width:9px;height:12px;border:1px solid #7790a7;border-radius:1px;background:repeating-linear-gradient(to bottom,#263b50 0 2px,#0d1927 2px 4px)}
 @media(max-width:1100px){.scene-caption{font-size:8px}.scene-legend{font-size:8px}}
+
+
+/* Accessibility pass: larger, clearer typography across the studio. */
+.topbar{height:76px}
+.brand strong{font-size:16px}
+.brand small{font-size:11px}
+.project-name{font-size:15px}
+.project-name small{font-size:12px}
+.quiet-button,.primary-button{font-size:13px;padding:11px 15px}
+.tool-rail{width:84px}
+.rail-label{font-size:10px}
+.tool-button{width:64px;height:60px;gap:5px}
+.tool-button span{font-size:25px}
+.tool-button small{font-size:11px}
+.rail-foot{font-size:10px}
+.editor-toolbar{height:60px}
+.breadcrumb{font-size:12px}
+.view-switch button{font-size:12px;padding:8px 13px}
+.connect-toggle{font-size:12px;padding:9px 13px}
+.canvas-hud{font-size:12px;letter-spacing:1.1px}
+.device-node{width:150px;min-height:98px;gap:5px}
+.node-glyph{font-size:28px;line-height:30px}
+.node-label{font-size:15px}
+.node-type{font-size:10px;letter-spacing:1.2px}
+.node-ip{font-size:11px}
+.node-port{width:8px;height:8px}
+.statusbar{height:34px;font-size:11px}
+.inspector{width:292px}
+.panel-heading{height:60px}
+.panel-heading small{font-size:10px}
+.panel-heading h2{font-size:17px}
+.inspector-content{padding:21px 18px;gap:16px}
+.inspector-icon{width:52px;height:52px;font-size:29px}
+.selected-title strong{font-size:17px}
+.selected-title small{font-size:11px}
+.inspector label{font-size:13px;gap:8px}
+.inspector input{font-size:13px;padding:11px}
+.property-row{font-size:12px}
+.property-row strong{font-size:12px}
+.danger-button{font-size:12px;padding:11px}
+.inspector-empty p{font-size:13px}
+.engine-card{padding:15px}
+.engine-card-head{font-size:11px}
+.engine-card p{font-size:12px;line-height:1.55}
+.scene-caption{font-size:12px;letter-spacing:1px}
+.scene-legend{font-size:12px;padding:11px 13px}
+.legend-cable{width:20px}
+.legend-rack{width:11px;height:14px}
+@media(max-width:1100px){
+  .inspector{width:250px}
+  .scene-caption{font-size:10px}
+  .scene-legend{font-size:10px}
+}
