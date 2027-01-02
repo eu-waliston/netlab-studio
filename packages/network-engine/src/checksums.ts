@@ -97,7 +97,8 @@ function serializeTransport(packet: Ipv4Packet): Uint8Array {
 
   const icmp = packet.payload as IcmpMessage;
   const data = encoder.encode(icmp.data ?? "");
-  const bytes = new Uint8Array(8 + data.length);
+  const quote = icmp.quotedPacket ?? new Uint8Array();
+  const bytes = new Uint8Array(8 + quote.length + data.length);
   const view = new DataView(bytes.buffer);
   const types: Record<IcmpMessage["type"], number> = {
     "echo-reply": 0, "destination-unreachable": 3, "echo-request": 8, "time-exceeded": 11,
@@ -112,7 +113,8 @@ function serializeTransport(packet: Ipv4Packet): Uint8Array {
     view.setUint16(4, icmp.identifier ?? 0, false);
     view.setUint16(6, icmp.sequence ?? 0, false);
   }
-  bytes.set(data, 8);
+  bytes.set(quote, 8);
+  bytes.set(data, 8 + quote.length);
   return bytes;
 }
 
