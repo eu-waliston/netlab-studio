@@ -19,11 +19,15 @@ export class NetworkServiceHost {
   ) {
     this.transport.listenUdp(ipAddress, 53, (payload, source) => {
       const query = parseDnsQuery(payload);
-      this.dnsResponses.set(endpointKey(source), this.dns.resolve(query.name, query.type));
+      const response = this.dns.resolve(query.name, query.type);
+      this.dnsResponses.set(endpointKey(source), response);
+      this.transport.enqueueIpv4Packet(createIpv4Packet({ sourceIp: this.ipAddress, destinationIp: source.ipAddress, ttl: 64, identification: 0, protocol: "udp", payload: { sourcePort: 53, destinationPort: source.port, payload: JSON.stringify(response) } }));
     });
     this.transport.listenTcp(ipAddress, 80, (payload, source) => {
       const request = parseHttpRequest(payload);
-      this.httpResponses.set(endpointKey(source), this.http.handle(request));
+      const response = this.http.handle(request);
+      this.httpResponses.set(endpointKey(source), response);
+      this.transport.enqueueIpv4Packet(createIpv4Packet({ sourceIp: this.ipAddress, destinationIp: source.ipAddress, ttl: 64, identification: 0, protocol: "tcp", payload: { sourcePort: 80, destinationPort: source.port, sequenceNumber: 1, acknowledgementNumber: 1, flags: ["ack", "psh"], windowSize: 65535, payload: JSON.stringify(response) } }));
     });
   }
 
