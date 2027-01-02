@@ -34,7 +34,7 @@ Este documento separa o que já existe do que ainda precisa ser construído. O p
 - [x] Implementar NAT estático e PAT bidirecional para TCP/UDP no encaminhamento real da topologia, com ACLs avaliadas nos limites de entrada e saída.
 - [x] Implementar NAT estático para ICMP Echo e PAT para echo-request/echo-reply, incluindo tradução do identificador ICMP no encaminhamento Ethernet real.
 - [x] Adicionar expiração determinística de traduções PAT TCP/UDP e ICMP por relógio lógico da simulação; o timeout padrão é 300 ticks e pode ser avançado explicitamente pelo laboratório.
-- [ ] Traduzir ICMP destination-unreachable/time-exceeded com inspeção dos cabeçalhos citados; expiração por protocolo/estado TCP mais específico permanece pendente.
+- [x] Incluir os 28 bytes mínimos do pacote IPv4 original em ICMP destination-unreachable/time-exceeded e traduzir os campos citados no retorno por NAT estático, PAT TCP/UDP e PAT ICMP Echo; o checksum TCP completo não pode ser ajustado a partir da citação mínima.
 
 ### P1 — Serviços de rede
 - [ ] DNS autoritativo/cache, tipos A/AAAA/CNAME e resolução via topologia.
