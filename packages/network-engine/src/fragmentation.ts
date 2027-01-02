@@ -72,9 +72,12 @@ export function fragmentIpv4Packet(packet: Ipv4Packet, mtu: number): Uint8Array[
 /** Fragment an already serialized, complete IPv4 datagram. */
 export function fragmentSerializedIpv4Datagram(datagram: Uint8Array, mtu: number): Uint8Array[] {
   validateMtu(mtu);
-  readSerializedIpv4Packet(datagram);
+  const packet = readSerializedIpv4Packet(datagram);
 
   if (datagram.length <= mtu) return [datagram.slice()];
+  if (packet.dontFragment) {
+    throw new Error("IPv4 packet has the Don't Fragment flag set");
+  }
 
   const maximumFragmentPayload = Math.floor((mtu - IPV4_HEADER_LENGTH) / 8) * 8;
   if (maximumFragmentPayload < 8) {

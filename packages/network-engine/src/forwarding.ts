@@ -2,10 +2,11 @@ import { createIpv4Packet, decrementIpv4Ttl, rewriteIpv4Packet, type IcmpMessage
 import type { RouterCore } from "./router-core.js";
 import type { AclPacket } from "./acl.js";
 import type { NatIcmpPacket } from "./nat.js";
+import { serializeIpv4Packet } from "./wire.js";
 
 export interface StructuredForwardingResult {
   forwarded: boolean;
-  reason: "forwarded" | "no-route" | "interface-down" | "acl-denied" | "nat-unmatched" | "ttl-expired" | "unsupported-nat-protocol" | "checksum-invalid";
+  reason: "forwarded" | "no-route" | "interface-down" | "acl-denied" | "nat-unmatched" | "ttl-expired" | "unsupported-nat-protocol" | "checksum-invalid" | "fragmentation-needed";
   ingressInterface: string;
   egressInterface?: string;
   originalPacket: Ipv4Packet;
@@ -17,8 +18,16 @@ export interface StructuredForwardingResult {
   icmpErrorPacket?: Ipv4Packet;
 }
 
-function createRoutingError(router: RouterCore, ingressInterface: string, originalPacket: Ipv4Packet, type: IcmpMessage["type"], code: number): Ipv4Packet {
-  const sourceIp = router.getInterfaces().find((item) => item.name === ingressInterface)?.ipAddress;
+function createRoutingError(
+  router: RouterCore,
+  ingressInterface: string,
+  originalPacket: Ipv4Packet,
+  type: IcmpMessage["type"],
+  code: number,
+  nextHopMtu?: number,
+  sourceInterfaceName = ingressInterface,
+): Ipv4Packet {
+  const sourceIp = router.getInterfaces().find((item) => item.name === sourceInterfaceName)?.ipAddress;
   if (!sourceIp) throw new Error(`Router ingress interface ${ingressInterface} has no IPv4 address`);
   return createIpv4Packet({
     sourceIp,
@@ -34,7 +43,9 @@ function createRoutingError(router: RouterCore, ingressInterface: string, origin
         destinationIp: originalPacket.destinationIp,
         protocol: originalPacket.protocol,
         identification: originalPacket.identification,
+        ...(nextHopMtu === undefined ? {} : { nextHopMtu }),
       }),
+      ...(nextHopMtu === undefined ? {} : { nextHopMtu }),
     },
   });
 }
@@ -120,6 +131,27 @@ export function forwardStructuredIpv4Packet(router: RouterCore, ingressInterface
     return { forwarded: false, reason: "acl-denied", ingressInterface, egressInterface: route.egressInterface,
       originalPacket: packet, natApplied };
   }
+
+  const egressConfig = router.getInterfaces().find((item) => item.name === route.egressInterface);
+  if (!egressConfig) throw new Error(`Router egress interface ${route.egressInterface} does not exist`);
+  if (candidate.dontFragment && serializeIpv4Packet(candidate).length > egressConfig.mtu) {
+    const incomingIcmp = candidate.protocol === "icmp" ? candidate.payload as IcmpMessage : undefined;
+    const isIcmpError = incomingIcmp?.type === "destination-unreachable" || incomingIcmp?.type === "time-exceeded";
+    return {
+      forwarded: false,
+      reason: "fragmentation-needed",
+      ingressInterface,
+      egressInterface: route.egressInterface,
+      originalPacket: packet,
+      natApplied,
+      ...(isIcmpError ? {} : {
+        icmpErrorPacket: createRoutingError(
+          router, ingressInterface, packet, "destination-unreachable", 4, egressConfig.mtu, route.egressInterface,
+        ),
+      }),
+    };
+  }
+
   try {
     const forwardedPacket = decrementIpv4Ttl(candidate);
     return { forwarded: true, reason: "forwarded", ingressInterface, egressInterface: route.egressInterface,

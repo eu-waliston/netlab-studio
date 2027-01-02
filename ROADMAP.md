@@ -29,6 +29,7 @@ Este documento separa o que já existe do que ainda precisa ser construído. O p
 - [x] Adicionar checksums IPv4/TCP/UDP/ICMP e validação de pacotes.
 - [x] Adicionar fragmentação IPv4 em wire bytes por MTU, reassembly fora de ordem, rejeição de sobreposição, limites de memória/datagramas e expiração por relógio lógico.
 - [x] Aplicar MTU configurável por interface de roteador no encaminhamento multi-roteador, fragmentar a saída Ethernet e remontar automaticamente em roteadores intermediários e hosts de destino.
+- [x] Preservar o bit IPv4 DF na serialização; descartar datagramas DF maiores que o MTU de saída e gerar ICMP Destination Unreachable (code 4) com o next-hop MTU.
 - [x] Expor avanço explícito do relógio lógico e inspeção dos buffers de remontagem IPv4 nos roteadores e hosts.
 - [x] Implementar NAT estático e PAT bidirecional para TCP/UDP no encaminhamento real da topologia, com ACLs avaliadas nos limites de entrada e saída.
 - [x] Implementar NAT estático para ICMP Echo e PAT para echo-request/echo-reply, incluindo tradução do identificador ICMP no encaminhamento Ethernet real.
