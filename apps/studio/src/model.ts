@@ -60,7 +60,7 @@ export function compileTopology(document: TopologyDocument): NetworkTopology {
 
   document.nodes.forEach((node, index) => {
     if (node.kind === "switch") {
-      const device = new SwitchCore(node.id, 24, node.name);
+      const device = new SwitchCore(node.id, 24, node.switchHostname ?? node.name);
       for (const vlanId of node.vlans ?? []) if (vlanId !== 1) device.createVlan(vlanId, `VLAN-${vlanId}`);
       for (const port of node.switchPorts ?? []) {
         if (port.mode === "access") device.configureAccessPort(port.name, port.accessVlan);
