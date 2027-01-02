@@ -9,7 +9,10 @@ export interface StructuredForwardingResult {
   egressInterface?: string;
   originalPacket: Ipv4Packet;
   forwardedPacket?: Ipv4Packet;
+  /** Whether NAT was applied by this router. */
   natApplied: boolean;
+  /** Whether NAT was applied by this or any previous router in the same topology forwarding operation. */
+  natAppliedOnPath?: boolean;
   icmpErrorPacket?: Ipv4Packet;
 }
 
