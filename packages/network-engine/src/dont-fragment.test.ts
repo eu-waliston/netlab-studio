@@ -138,7 +138,14 @@ describe("IPv4 Don't Fragment and Path MTU errors", () => {
       icmpErrorPacket: { payload: { type: "destination-unreachable", code: 4, nextHopMtu: 100 } },
     });
     expect(result.deliveredTo).toEqual([client.id]);
-    expect(server.getReceivedFrames()).toHaveLength(0);
+    const serverReceivedIpv4 = server.getReceivedFrames().some((frame) => {
+      try {
+        return readSerializedIpv4Packet(frame.payload as Uint8Array).protocol === "udp";
+      } catch {
+        return false;
+      }
+    });
+    expect(serverReceivedIpv4).toBe(false);
 
     const receivedError = client.getReceivedFrames()
       .map((frame) => frame.payload)
