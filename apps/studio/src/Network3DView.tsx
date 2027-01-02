@@ -269,6 +269,20 @@ export function Network3DView({ nodes, links, selectedId, onSelect, onPositionCh
       if (index === 0) group.rotation.y = -0.12;
     });
 
+    const packetRunners: Array<{ mesh: THREE.Mesh; curve: THREE.CatmullRomCurve3; phase: number; speed: number }> = [];
+    const nodeById = new Map(nodes.map((node) => [node.id, node]));
+    const nodeIsOperational = (node: StudioNode | undefined) => {
+      if (!node) return false;
+      if (node.kind === "router") {
+        const interfaces = node.routerInterfaces ?? [];
+        return interfaces.length === 0 || interfaces.some((iface) => iface.status !== "down");
+      }
+      if (node.kind === "switch") {
+        const ports = node.switchPorts ?? [];
+        return ports.length === 0 || ports.some((port) => port.adminStatus === "up");
+      }
+      return true;
+    };
     links.forEach((link, linkIndex) => {
       const from = positions.get(link.source);
       const to = positions.get(link.target);
@@ -285,12 +299,30 @@ export function Network3DView({ nodes, links, selectedId, onSelect, onPositionCh
       const startControl = start.clone().lerp(end, 0.28).addScaledVector(side, lane).add(new THREE.Vector3(0, lift, 0));
       const endControl = start.clone().lerp(end, 0.72).addScaledVector(side, lane).add(new THREE.Vector3(0, lift, 0));
       const curve = new THREE.CatmullRomCurve3([start, startControl, endControl, end]);
-      const cable = new THREE.Mesh(
-        new THREE.TubeGeometry(curve, 28, 0.035, 7, false),
-        new THREE.MeshStandardMaterial({ color: 0x21d9d0, emissive: 0x087e82, emissiveIntensity: 0.65, metalness: 0.35, roughness: 0.38 }),
-      );
+      const sourceNode = nodeById.get(link.source);
+      const targetNode = nodeById.get(link.target);
+      const operational = nodeIsOperational(sourceNode) && nodeIsOperational(targetNode);
+      const cableMaterial = new THREE.MeshStandardMaterial({
+        color: operational ? 0x21d9d0 : 0xff5368,
+        emissive: operational ? 0x087e82 : 0x7f1428,
+        emissiveIntensity: operational ? 0.65 : 0.9,
+        metalness: 0.35,
+        roughness: 0.38,
+      });
+      const cable = new THREE.Mesh(new THREE.TubeGeometry(curve, 28, 0.035, 7, false), cableMaterial);
       cable.castShadow = true;
       world.add(cable);
+      // A moving packet marker makes the physical path and direction legible in the 3D scene.
+      // This is a topology-path visualization, not a claim that a real packet was emitted by the engine.
+      if (operational) {
+        const packet = new THREE.Mesh(
+          new THREE.SphereGeometry(0.075, 10, 8),
+          new THREE.MeshBasicMaterial({ color: 0xc7fff8 }),
+        );
+        packet.userData.linkId = link.id;
+        world.add(packet);
+        packetRunners.push({ mesh: packet, curve, phase: (linkIndex * 0.23) % 1, speed: 0.16 + (linkIndex % 3) * 0.025 });
+      }
       const connectorMaterial = new THREE.MeshStandardMaterial({ color: 0x9bece8, emissive: 0x126f70, emissiveIntensity: 0.7 });
       for (const point of [start, end]) {
         const connector = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.16, 8), connectorMaterial);
@@ -364,7 +396,12 @@ export function Network3DView({ nodes, links, selectedId, onSelect, onPositionCh
       renderer.domElement.setPointerCapture(event.pointerId);
     };
     const onPointerMove = (event: PointerEvent) => {
+      if (!draggingId && !orbiting) {
+        setPointerRay(event);
+        renderer.domElement.style.cursor = findDevice() ? "pointer" : "grab";
+      }
       if (draggingId) {
+        renderer.domElement.style.cursor = "grabbing";
         const dx = event.clientX - previousX;
         const dy = event.clientY - previousY;
         if (Math.abs(dx) + Math.abs(dy) > 2) moved = true;
@@ -386,6 +423,7 @@ export function Network3DView({ nodes, links, selectedId, onSelect, onPositionCh
         return;
       }
       if (!orbiting) return;
+      renderer.domElement.style.cursor = "grabbing";
       const dx = event.clientX - previousX;
       const dy = event.clientY - previousY;
       if (Math.abs(dx) + Math.abs(dy) > 2) moved = true;
@@ -396,6 +434,7 @@ export function Network3DView({ nodes, links, selectedId, onSelect, onPositionCh
     };
     const finishPointer = (cancelled = false) => {
       orbiting = false;
+      renderer.domElement.style.cursor = "grab";
       if (draggingId) {
         const id = draggingId;
         const group = deviceMeshes.get(id);
@@ -442,9 +481,13 @@ export function Network3DView({ nodes, links, selectedId, onSelect, onPositionCh
         const halo = group.children.find((child) => child instanceof THREE.Mesh && child.geometry instanceof THREE.RingGeometry);
         if (halo) {
           const active = selectedRef.current === id;
-          (halo.material as THREE.MeshBasicMaterial).opacity = active ? 0.95 : 0.35 + Math.sin(frame * 1.8) * 0.08;
-          halo.scale.setScalar(active ? 1.12 : 1);
+          (halo.material as THREE.MeshBasicMaterial).opacity = active ? 0.98 : 0.28 + Math.sin(frame * 1.8) * 0.06;
+          halo.scale.setScalar(active ? 1.16 : 1);
         }
+      });
+      packetRunners.forEach((runner) => {
+        runner.phase = (runner.phase + runner.speed * 0.01) % 1;
+        runner.mesh.position.copy(runner.curve.getPointAt(runner.phase));
       });
       renderer.render(scene, camera);
     };
@@ -475,7 +518,7 @@ export function Network3DView({ nodes, links, selectedId, onSelect, onPositionCh
   }, [nodes, links]);
 
   return <div className="network-3d-view" ref={hostRef} aria-label="Ambiente tridimensional da topologia de rede">
-    <div className="scene-caption"><span>NETLAB · 3D ENVIRONMENT</span><span>ARRASTE EQUIPAMENTO PARA MOVER · ÁREA VAZIA PARA ORBITAR · SCROLL PARA ZOOM</span></div>
-    <div className="scene-legend"><i className="legend-cable"/> Conexão física <span>·</span> <i className="legend-rack"/> Rack de infraestrutura</div>
+    <div className="scene-caption"><span>TRAMA · NETWORK LAB 3D</span><span>CLIQUE PARA INSPECIONAR · ARRASTE PARA MOVER · ARRASTE O FUNDO PARA ORBITAR · SCROLL PARA ZOOM</span></div>
+    <div className="scene-legend"><i className="legend-cable"/> Link operacional <span>·</span> <i className="legend-rack"/> Rack <span>·</span> <i className="legend-cable" style={{background:"#ff5368"}}/> Interface indisponível <span>·</span> Pacotes animados = percurso topológico demonstrativo</div>
   </div>;
 }
