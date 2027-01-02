@@ -42,6 +42,33 @@ describe("DHCP server", () => {
     expect(server.discover(pc)).toEqual(lease);
   });
 
+  it("allocates a lease through the attached network topology", () => {
+    const topology = new NetworkTopology();
+    topology.addSwitch(new SwitchCore("dhcp-sw", 1));
+    const pc = new VirtualPc("dhcp-client", "02:00:00:00:00:31");
+    topology.addDevice(pc);
+    topology.connect(pc.id, "dhcp-sw", "GigabitEthernet0/1");
+    const server = new DhcpServer("dhcp-topology", {
+      networkAddress: "192.168.50.0",
+      subnetMask: "255.255.255.0",
+      poolStart: "192.168.50.100",
+      poolEnd: "192.168.50.110",
+      defaultGateway: "192.168.50.1",
+      dnsServer: "192.168.50.53",
+    });
+    topology.attachDhcpServer(server);
+    const lease = topology.requestDhcpLease(pc.id, server.id);
+    expect(lease.ipAddress).toBe("192.168.50.100");
+    expect(pc.networkInterface).toMatchObject({
+      ipAddress: lease.ipAddress,
+      subnetMask: "255.255.255.0",
+      defaultGateway: "192.168.50.1",
+      dnsServer: "192.168.50.53",
+    });
+    expect(topology.detachDhcpServer(server.id)).toBe(true);
+    expect(() => topology.requestDhcpLease(pc.id, server.id)).toThrow(/does not exist/i);
+  });
+
   it("allocates unique addresses and releases leases", () => {
     const server = new DhcpServer("dhcp-1", {
       networkAddress: "192.168.30.0", subnetMask: "255.255.255.0",
