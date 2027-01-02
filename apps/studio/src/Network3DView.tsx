@@ -224,6 +224,7 @@ export function Network3DView({ nodes, links, selectedId, onSelect, onPositionCh
     let moved = false;
     let draggingId: string | null = null;
     let dragOffset = new THREE.Vector3();
+    let dragStart = new THREE.Vector3();
     let previousX = 0;
     let previousY = 0;
     const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.03);
@@ -266,6 +267,7 @@ export function Network3DView({ nodes, links, selectedId, onSelect, onPositionCh
       previousY = event.clientY;
       if (device?.userData.deviceId) {
         draggingId = device.userData.deviceId as string;
+        dragStart.copy(device.position);
         selectRef.current(draggingId);
         raycaster.setFromCamera(pointer, camera);
         const currentPosition = device.position.clone();
@@ -310,11 +312,16 @@ export function Network3DView({ nodes, links, selectedId, onSelect, onPositionCh
       previousX = event.clientX; previousY = event.clientY;
       updateCamera();
     };
-    const finishPointer = (event: PointerEvent, cancelled = false) => {
+    const finishPointer = (cancelled = false) => {
       orbiting = false;
       if (draggingId) {
         const id = draggingId;
         const group = deviceMeshes.get(id);
+        if (cancelled && group) {
+          group.position.copy(dragStart);
+          const plinth = plinthMeshes.get(id);
+          if (plinth) { plinth.position.x = dragStart.x; plinth.position.z = dragStart.z; }
+        }
         if (!cancelled && moved && group) {
           const x = THREE.MathUtils.clamp((group.position.x + 8) * 50, 48, 752);
           const y = THREE.MathUtils.clamp((group.position.z + 5) * 50, 48, 452);
@@ -324,8 +331,8 @@ export function Network3DView({ nodes, links, selectedId, onSelect, onPositionCh
         return;
       }
     };
-    const onPointerUp = (event: PointerEvent) => finishPointer(event);
-    const onPointerCancel = (event: PointerEvent) => finishPointer(event, true);
+    const onPointerUp = () => finishPointer();
+    const onPointerCancel = () => finishPointer(true);
     const onWheel = (event: WheelEvent) => { radius += event.deltaY * 0.012; updateCamera(); };
     renderer.domElement.addEventListener("pointerdown", onPointerDown);
     renderer.domElement.addEventListener("pointermove", onPointerMove);
