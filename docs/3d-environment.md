@@ -28,3 +28,11 @@ A cena é uma visualização 3D interativa para fins educacionais. Os chassis, r
 - Raycaster para selecionar dispositivos.
 - Geometria procedural para racks, chassis, indicadores e cabos.
 - Recursos WebGL e texturas liberados no cleanup do componente.
+
+## Organização espacial
+
+- As posições iniciais seguem as coordenadas do editor 2D para manter a leitura familiar da topologia.
+- Uma etapa de espaçamento distribui dispositivos muito próximos, reduzindo sobreposição de chassis e etiquetas.
+- Os equipamentos permanecem na área central do laboratório, com os racks nas laterais para dar contexto sem bloquear a topologia.
+- Os cabos recebem pequenas variações de altura e de percurso lateral para reduzir sobreposição visual em conexões próximas.
+- As etiquetas flutuantes recebem mais espaço vertical e alternância sutil de posição.
