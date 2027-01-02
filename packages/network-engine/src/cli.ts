@@ -12,7 +12,10 @@ export class SwitchCli {
   private selectedVlan?: number;
   private selectedInterface?: string;
 
-  constructor(readonly device: SwitchCore) {}
+  constructor(private device: SwitchCore) {}
+
+  /** Rebinds the interpreter without resetting its CLI mode. */
+  setDevice(device: SwitchCore): void { this.device = device; }
 
   execute(input: string): CliResult {
     const command = input.trim();
