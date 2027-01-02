@@ -213,10 +213,10 @@ describe("NetworkTopology multi-router IPv4 forwarding", () => {
       natApplied: false,
       natAppliedOnPath: true,
       forwardedPacket: {
-        sourceIp: "192.168.10.10",
+        sourceIp: "10.0.0.1",
         destinationIp: "192.168.20.20",
         ttl: 62,
-        payload: { sourcePort: 53000 },
+        payload: { sourcePort: 10000 },
       },
     });
     expect(outbound.deliveredTo).toEqual([server.id]);
