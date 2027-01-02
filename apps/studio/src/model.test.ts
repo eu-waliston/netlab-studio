@@ -36,6 +36,28 @@ describe("topology editor engine bridge", () => {
     expect(() => compileTopology(configured)).not.toThrow();
   });
 
+  it("compiles multiple explicitly linked router interfaces", () => {
+    const configured: TopologyDocument = {
+      version: 1,
+      name: "Multi-interface router",
+      nodes: [
+        { id: "sw", kind: "switch", name: "SW", x: 0, y: 0, vlans: [10, 20] },
+        {
+          id: "r", kind: "router", name: "R", x: 100, y: 0,
+          routerInterfaces: [
+            { name: "G0/0.10", ip: "192.168.10.1", subnetMask: "255.255.255.0", vlanId: 10 },
+            { name: "G0/0.20", ip: "192.168.20.1", subnetMask: "255.255.255.0", vlanId: 20 }
+          ]
+        }
+      ],
+      links: [
+        { id: "r10", source: "sw", target: "r", interfaceName: "G0/0.10" },
+        { id: "r20", source: "sw", target: "r", interfaceName: "G0/0.20" }
+      ]
+    };
+    expect(() => compileTopology(configured)).not.toThrow();
+  });
+
   it("accepts an empty canvas before devices are added", () => {
     const empty: TopologyDocument = {
       version: 1, name: "Duplicate",
