@@ -16,6 +16,12 @@ describe("SwitchCli", () => {
     expect(sw.getVlans().find((v) => v.id === 20)?.name).toBe("STUDENTS");
     expect(sw.getPorts()[0]?.accessVlan).toBe(20);
   });
+  it("keeps the privileged prompt when rebound to a rebuilt switch core", () => {
+    const cli = new SwitchCli(new SwitchCore("sw-1", 2));
+    expect(cli.execute("enable").prompt).toBe("Switch#");
+    cli.setDevice(new SwitchCore("sw-1", 2, "SW-01"));
+    expect(cli.execute("").prompt).toBe("SW-01#");
+  });
   it("supports show commands and port shutdown", () => {
     const sw = new SwitchCore("sw-1", 2);
     const cli = new SwitchCli(sw);
