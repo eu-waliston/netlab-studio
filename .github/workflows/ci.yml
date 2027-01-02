@@ -27,14 +27,17 @@ jobs:
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
-        with:
-          version: 10.6.5
+        # A versão é lida do campo "packageManager" do package.json.
+        # Se preferir fixar aqui, use `with: version: 10.6.5`
+        # e remova "packageManager" do package.json para evitar conflito.
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
+          # Se o pnpm-lock.yaml não estiver na raiz, descomente e ajuste:
+          # cache-dependency-path: caminho/para/pnpm-lock.yaml
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -52,8 +55,6 @@ jobs:
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
-        with:
-          version: 10.6.5
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -78,7 +79,6 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
-          version: 10.6.5
           run_install: false
 
       - name: Setup Node.js
