@@ -14,7 +14,7 @@
 
 body {
   margin: 0;
-  min-width: 900px;
+  min-width: 320px;
   min-height: 100vh;
   background: radial-gradient(ellipse at 48% 42%, #111c2b 0%, #090d16 64%)
 }
@@ -299,9 +299,15 @@ button {
 .board {
   position: absolute;
   inset: 0;
-  transform-origin: 50% 55%;
-  transition: transform .35s ease
+  transform-origin: 0 0;
+  transition: transform .12s ease-out;
+  touch-action: none;
+  cursor: grab
 }
+.board.is-panning { cursor: grabbing; transition: none }
+.canvas-controls { position:absolute; z-index:5; right:16px; bottom:16px; display:flex; align-items:center; gap:5px; padding:5px; border:1px solid #31516a; border-radius:8px; background:#081321ef; box-shadow:0 8px 24px #0006 }
+.canvas-controls button { width:30px; height:30px; border:1px solid #29465e; border-radius:5px; background:#12263a; color:#bdeeea; font-size:18px }
+.canvas-controls output { min-width:48px; text-align:center; color:#d7e9f8; font:10px 'DM Mono' }
 
 .canvas-3d {
   background: #08111c;
@@ -1148,3 +1154,14 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 
 /* TRAMA brand mark and readable workspace typography */
 .brand-mark{display:grid;place-items:center;color:#55f2e5;width:42px;height:42px;border:1px solid #55f2e566;background:linear-gradient(145deg,#55f2e51c,#8b5cf61c)}.brand-mark svg{width:32px;height:32px;filter:drop-shadow(0 0 7px #55f2e580)}.brand strong{font-size:17px;letter-spacing:.12em}.brand small{font-size:10px;letter-spacing:.11em;color:#9ab2cc}.command-center-title b{font-size:16px}.cc-metrics small{font-size:10px}.cc-metrics span{font-size:11px}.cc-validation{font-size:12px}.cc-validation small{font-size:10px}.inspector-tabs button{font-size:11px}.log-entry{font-size:12px}.canvas-hud{font-size:12px}.statusbar{font-size:11px}@media(max-width:760px){.brand small{font-size:9px}.cc-metrics small{font-size:10px}}
+
+/* Final UX pass: responsive workspace, keyboard focus and canvas navigation */
+@media(max-width:900px){body{min-width:320px}.app-shell{min-height:600px}.topbar{gap:12px}.brand{min-width:0}.project-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.top-actions{gap:5px}.quiet-button kbd,.primary-button kbd{display:none}}
+@media(max-width:640px){.topbar{align-items:flex-start}.project-name{order:3;flex-basis:100%}.top-actions{margin-left:auto;flex-wrap:wrap}.command-center{max-height:190px;overflow:auto}.canvas-controls{right:8px;bottom:8px}.canvas-hud{left:9px;right:9px;font-size:9px}.device-node{width:116px;min-height:76px}.editor{min-width:0}}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #55f2e5;outline-offset:2px}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+
+/* Connection and endpoint health states */
+.device-node.has-links .node-port{background:#4adeb4;box-shadow:0 0 8px #4adeb488}.device-node.isolated .node-port{background:#f2b65c;box-shadow:0 0 7px #f2b65c66}.device-node.isolated{border-style:dashed}.link-invalid{stroke:#fb7185!important;filter:drop-shadow(0 0 5px #fb718588)!important;animation:none!important}.link-valid{stroke:#55f2e5}
+
+.interface-state-up{color:#4adeb4!important}.interface-state-down{color:#fb7185!important}.interface-row b{overflow-wrap:anywhere}.peer-dot{flex-shrink:0}

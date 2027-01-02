@@ -16,7 +16,7 @@ describe("topology editor engine bridge", () => {
       ],
       links: [{ id: "link-1", source: "pc-a", target: "pc-b" }]
     };
-    expect(() => compileTopology(invalid)).toThrow("Links must connect a switch");
+    expect(() => compileTopology(invalid)).toThrow("Conexão incompatível");
   });
 
   it("compiles persisted IPv4 and VLAN configuration", () => {
@@ -86,7 +86,7 @@ describe("topology editor engine bridge", () => {
         { id: "same", source: "sw", target: "missing" }
       ]
     };
-    expect(() => compileTopology(invalid)).toThrow("invalid link");
+    expect(() => compileTopology(invalid)).toThrow("Conexão inválida");
   });
 
   it("accepts an empty canvas before devices are added", () => {
@@ -132,3 +132,22 @@ describe("topology editor engine bridge", () => {
       mode: "trunk", allowedVlans: [10, 20], adminStatus: "up"
     });
   });
+
+
+describe("topology validation feedback", () => {
+  it("explains the required topology document structure", () => {
+    expect(() => compileTopology({ version: 2 } as unknown as TopologyDocument))
+      .toThrow("Documento inválido: esperado version 1, name, nodes e links.");
+  });
+
+  it("explains when a device is missing required identity or coordinates", () => {
+    const invalid = {
+      version: 1,
+      name: "Broken device",
+      nodes: [{ id: "", kind: "switch", name: "SW", x: 0, y: 0 }],
+      links: []
+    } as unknown as TopologyDocument;
+    expect(() => compileTopology(invalid))
+      .toThrow("Dispositivo inválido: confira id, nome, tipo e posição X/Y.");
+  });
+});

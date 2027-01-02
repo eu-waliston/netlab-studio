@@ -107,7 +107,7 @@ export function compileTopology(document: TopologyDocument): NetworkTopology {
   const nextPort = (switchId: string) => {
     const current = usedPorts.get(switchId) ?? 0;
     usedPorts.set(switchId, current + 1);
-    if (current >= 24) throw new Error(`Switch ${switchId} exceeded its 24-port capacity`);
+    if (current >= 24) throw new Error(`O switch ${switchId} excedeu o limite de 24 portas. Remova conexões ou distribua os enlaces entre switches.`);
     return `GigabitEthernet0/${current + 1}`;
   };
 
@@ -121,7 +121,7 @@ export function compileTopology(document: TopologyDocument): NetworkTopology {
       const firstVlans = document.nodes.find((node) => node.id === link.source)?.vlans ?? [1];
       const secondVlans = document.nodes.find((node) => node.id === link.target)?.vlans ?? [1];
       const sharedVlans = firstVlans.filter((vlanId) => secondVlans.includes(vlanId));
-      if (sharedVlans.length === 0) throw new Error("Switch trunks must share at least one configured VLAN");
+      if (sharedVlans.length === 0) throw new Error("Não é possível conectar estes switches: os trunks precisam compartilhar ao menos uma VLAN configurada.");
       sourceSwitch.configureTrunkPort(firstPort, sharedVlans);
       targetSwitch.configureTrunkPort(secondPort, sharedVlans);
       topology.connectSwitches(link.source, firstPort, link.target, secondPort, link.id);
@@ -133,14 +133,14 @@ export function compileTopology(document: TopologyDocument): NetworkTopology {
     const endpointRouter = routers.get(endpointId);
     const endpointHost = hosts.get(endpointId);
     if (!switchDevice || (!endpointRouter && !endpointHost)) {
-      throw new Error("Links must connect a switch to a host/router or connect two switches");
+      throw new Error("Conexão incompatível: ligue um switch a um PC, servidor ou roteador, ou conecte dois switches.");
     }
     const port = nextPort(switchId!);
     if (endpointRouter) {
       const routerNode = document.nodes.find((node) => node.id === endpointId);
       const ifaceName = link.interfaceName ?? routerNode?.routerInterfaces?.[0]?.name ?? "GigabitEthernet0/0";
       const iface = endpointRouter.getInterfaces().find((item) => item.name === ifaceName);
-      if (!iface) throw new Error(`Router interface ${ifaceName} is not configured on ${endpointId}`);
+      if (!iface) throw new Error(`A interface ${ifaceName} não está configurada no roteador ${endpointId}. Selecione uma interface existente no Inspector ou na CLI.`);
       if (iface.vlanId === undefined) switchDevice.configureTrunkPort(port, [1, ...(document.nodes.find((node) => node.id === switchId)?.vlans ?? [])]);
       else switchDevice.configureAccessPort(port, iface.vlanId);
       topology.connectRouter(endpointId, switchId!, port, ifaceName);
@@ -161,7 +161,7 @@ function macFor(index: number, suffix: number): string {
 function validateTopologyDocument(document: TopologyDocument): void {
   if (!document || document.version !== 1 || typeof document.name !== "string" ||
       !Array.isArray(document.nodes) || !Array.isArray(document.links)) {
-    throw new Error("Invalid topology document");
+    throw new Error("Documento inválido: esperado version 1, name, nodes e links.");
   }
 
   const nodeIds = new Set<string>();
@@ -170,7 +170,7 @@ function validateTopologyDocument(document: TopologyDocument): void {
         typeof node.name !== "string" || !node.name.trim() ||
         !["pc", "server", "switch", "router"].includes(node.kind) ||
         !Number.isFinite(node.x) || !Number.isFinite(node.y)) {
-      throw new Error("Topology contains an invalid device");
+      throw new Error("Dispositivo inválido: confira id, nome, tipo e posição X/Y.");
     }
     if (nodeIds.has(node.id)) throw new Error(`Duplicate device id: ${node.id}`);
     nodeIds.add(node.id);
@@ -198,7 +198,7 @@ function validateTopologyDocument(document: TopologyDocument): void {
   for (const link of document.links) {
     if (!link || typeof link.id !== "string" || !link.id.trim() ||
         !nodeIds.has(link.source) || !nodeIds.has(link.target) || link.source === link.target) {
-      throw new Error("Topology contains an invalid link");
+      throw new Error("Conexão inválida: ela precisa ter um ID único e ligar dois dispositivos existentes e diferentes.");
     }
     if (linkIds.has(link.id)) throw new Error(`Duplicate link id: ${link.id}`);
     linkIds.add(link.id);
