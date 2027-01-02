@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DnsServer, HttpService, NetworkServiceHost, NetworkTopology, RouterCore, SwitchCore, TransportCore, VirtualPc, createIpv4Packet } from "./index.js";
+import { DnsServer, HttpService, NetworkServiceHost, NetworkTopology, RouterCore, SwitchCore, TransportCore, VirtualPc, createIpv4Packet, readSerializedIpv4Packet } from "./index.js";
 
 describe("NetworkTopology UDP transport bridge", () => {
   it("delivers a DNS UDP query to a service host across routed VLANs", () => {
@@ -48,13 +48,14 @@ describe("NetworkTopology UDP transport bridge", () => {
     expect(response.forwarding).toMatchObject({ forwarded: true, reason: "forwarded", egressInterface: "G0/0.10" });
     expect(response.deliveredTo).toEqual([client.id]);
     const receivedPayload = client.getReceivedFrames().at(-1)?.payload;
-    expect(receivedPayload).toMatchObject({
+    const receivedPacket = readSerializedIpv4Packet(receivedPayload as Uint8Array);
+    expect(receivedPacket).toMatchObject({
       protocol: "udp",
       sourceIp: "192.168.20.53",
       destinationIp: "192.168.10.10",
       payload: { sourcePort: 53, destinationPort: 53000 },
     });
-    expect(JSON.parse((receivedPayload as { payload: { payload: string } }).payload.payload)).toEqual({
+    expect(JSON.parse((receivedPacket.payload as { payload: string }).payload)).toEqual({
       status: "resolved",
       records: [{ name: "portal.lab.test", type: "A", value: "192.168.20.80", ttl: 120 }],
     });
