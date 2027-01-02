@@ -138,7 +138,7 @@ export class NatCore {
     return { ...packet, destinationIp: entry.insideIp, destinationPort: entry.insidePort, type: "pat" };
   }
 
-  translateIcmpOutbound(packet: NatIcmpPacket, publicIp: string): NatIcmpTranslation {
+  translateIcmpOutbound(packet: NatIcmpPacket, publicIp: string): NatIcmpTranslation | undefined {
     this.expirePatTranslations();
     this.validateIcmpPacket(packet);
     ipv4ToNumber(publicIp);
@@ -146,9 +146,7 @@ export class NatCore {
     const staticIp = this.staticMappings.get(packet.sourceIp);
     if (staticIp) return { ...packet, sourceIp: staticIp, type: "static" };
 
-    if (packet.icmpType !== "echo-request") {
-      throw new Error("ICMP PAT supports outbound echo-request messages only");
-    }
+    if (packet.icmpType !== "echo-request") return undefined;
 
     const existing = this.icmpPatEntries.find((entry) =>
       entry.insideIp === packet.sourceIp
