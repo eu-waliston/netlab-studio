@@ -100,7 +100,7 @@ export function App() {
   return <main className="app-shell">
     <header className="topbar">
       <div className="brand"><div className="brand-mark">N</div><div><strong>NETLAB <span>STUDIO</span></strong><small>VIRTUAL NETWORK LAB</small></div></div>
-      <div className="project-name"><span className="live-dot" />{document.name}<small>• Salvo nesta sessão</small></div>
+      <div className="project-name"><span className="live-dot" />{document.name}<small>• Alterações na sessão atual</small></div>
       <div className="top-actions">
         <button className="quiet-button" onClick={() => fileInput.current?.click()}>Importar</button>
         <input ref={fileInput} hidden type="file" accept="application/json" onChange={(event) => importProject(event.target.files?.[0])} />
@@ -125,7 +125,7 @@ export function App() {
           <div className="breadcrumb"><span>WORKSPACE</span><b>/</b> TOPOLOGIA</div>
           <div className="view-switch">
             <button className={view === "2d" ? "selected" : ""} onClick={() => setView("2d")}>▦ 2D</button>
-            <button className={view === "3d" ? "selected" : ""} onClick={() => setView("3d")}>◇ 3D</button>
+            <button className={view === "3d" ? "selected" : ""} onClick={() => setView("3d")}>◇ Perspectiva</button>
           </div>
           <button className={`connect-toggle ${connectMode ? "armed" : ""}`} onClick={() => { setConnectMode((value) => !value); setConnectFrom(null); }}>{connectMode ? "ESC · Cancelar conexão" : "+ Criar link"}</button>
         </div>
@@ -177,7 +177,7 @@ export function App() {
           </>}
           <div className="inspector-divider"/>
           <div className="property-row"><span>Conexões</span><strong>{document.links.filter((link) => link.source === selected.id || link.target === selected.id).length}</strong></div>
-          <div className="property-row"><span>Estado visual</span><strong className="status-ok">● Ativo</strong></div>
+          <div className="property-row"><span>Estado visual</span><strong>Representação no canvas</strong></div>
           <button className="danger-button" onClick={removeSelected}>Remover dispositivo</button>
         </div> : <div className="inspector-empty"><span>⌖</span><p>Selecione um dispositivo no canvas para editar suas propriedades.</p></div>}
         <div className="engine-card"><div className="engine-card-head"><span className={compiled.valid ? "status-ok" : "status-error"}>● ENGINE STATUS</span><span>v0.1</span></div><p>{compiled.message}</p><div className="engine-meter"><i style={{ width: compiled.valid ? "100%" : "38%" }}/></div></div>
