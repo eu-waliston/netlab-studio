@@ -168,6 +168,7 @@ export function App() {
           {(selected.kind === "pc" || selected.kind === "server" || selected.kind === "router") && <>
             <label>Endereço IPv4<input value={selected.ip ?? ""} placeholder="192.168.10.10" onChange={(event) => updateNode(selected.id, { ip: event.target.value })}/></label>
             <label>Máscara de sub-rede<input value={selected.subnetMask ?? "255.255.255.0"} onChange={(event) => updateNode(selected.id, { subnetMask: event.target.value })}/></label>
+            <label>VLAN da interface<input type="number" min="1" max="4094" value={selected.vlanId ?? 1} onChange={(event) => updateNode(selected.id, { vlanId: Number(event.target.value) })}/></label>
             {(selected.kind === "pc" || selected.kind === "server") && <>
               <label>Gateway padrão<input value={selected.defaultGateway ?? ""} placeholder="192.168.10.1" onChange={(event) => updateNode(selected.id, { defaultGateway: event.target.value })}/></label>
               <label>Servidor DNS<input value={selected.dnsServer ?? ""} placeholder="192.168.10.53" onChange={(event) => updateNode(selected.id, { dnsServer: event.target.value })}/></label>
