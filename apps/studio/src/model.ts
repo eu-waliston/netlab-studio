@@ -1,4 +1,4 @@
-import { NetworkTopology, RouterCore, SwitchCore, VirtualPc } from "@netlab/network-engine";
+import { NetworkTopology, RouterCore, SwitchCore, VirtualPc } from "@trama/network-engine";
 
 export type DeviceKind = "pc" | "server" | "switch" | "router";
 export interface StudioNode {
