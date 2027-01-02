@@ -85,7 +85,11 @@ describe("NetworkTopology structured IPv4 forwarding", () => {
     expect(server.getReceivedFrames()).toHaveLength(2);
     expect(readArpPacket(server.getReceivedFrames()[0]?.payload as Uint8Array)).toMatchObject({ operation: "request", senderIp: "192.168.20.1", targetIp: "192.168.20.20" });
     expect(readSerializedIpv4Packet(server.getReceivedFrames()[1]?.payload as Uint8Array)).toMatchObject({ protocol: "udp", payload: { payload: "hello server" } });
-    expect(client.getReceivedFrames()).toHaveLength(0);
+    expect(client.getReceivedFrames()).toHaveLength(1);
+    expect(readArpPacket(client.getReceivedFrames()[0]?.payload as Uint8Array)).toMatchObject({
+      operation: "reply",
+      senderIp: "192.168.10.1",
+    });
   });
 
   it("reuses host and router ARP entries on subsequent routed packets", () => {
