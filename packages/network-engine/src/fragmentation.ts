@@ -383,3 +383,12 @@ function validateMtu(mtu: number): void {
 function assertPositiveInteger(value: number, label: string): void {
   if (!Number.isInteger(value) || value < 1) throw new RangeError(`${label} must be a positive integer`);
 }
+
+
+/** Quickly identifies an IPv4 datagram carrying MF or a non-zero fragment offset. */
+export function isIpv4Fragment(bytes: Uint8Array): boolean {
+  if (bytes.length < IPV4_HEADER_LENGTH) return false;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if ((view.getUint8(0) >>> 4) !== 4 || (view.getUint8(0) & 0x0f) !== 5) return false;
+  return (view.getUint16(6, false) & (MORE_FRAGMENTS_FLAG | FRAGMENT_OFFSET_MASK)) !== 0;
+}

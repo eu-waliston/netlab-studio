@@ -2,6 +2,7 @@ import { getIpv4Network, ipv4ToNumber, isInSameSubnet } from "./ipv4.js";
 import type { PortStatus } from "./types.js";
 import { AccessControlList, type AclDecision, type AclDirection, type AclPacket } from "./acl.js";
 import { NatCore, type NatIcmpPacket, type NatIcmpTranslation, type NatPacket, type NatTranslation } from "./nat.js";
+import { Ipv4ReassemblyBuffer, type Ipv4ReassemblyStats } from "./fragmentation.js";
 
 export type NatInterfaceRole = "inside" | "outside";
 
@@ -12,10 +13,13 @@ export interface RouterInterfaceConfig {
   vlanId?: number;
   macAddress: string;
   status?: PortStatus;
+  /** Maximum IPv4 datagram size accepted on this interface. Defaults to 1500 bytes. */
+  mtu?: number;
 }
 
 export interface RouterInterface extends RouterInterfaceConfig {
   status: PortStatus;
+  mtu: number;
   networkAddress: string;
   prefixLength: number;
 }
@@ -54,6 +58,7 @@ export class RouterCore {
   private readonly interfaceAcls = new Map<string, { inbound?: AccessControlList; outbound?: AccessControlList }>();
   private readonly nat = new NatCore();
   private readonly natInterfaceRoles = new Map<string, NatInterfaceRole>();
+  private readonly ipv4Reassembly = new Ipv4ReassemblyBuffer();
 
   constructor(readonly id = "router-1", readonly hostname = "Router") {
     if (!id.trim()) throw new Error("Router ID cannot be empty");
@@ -169,10 +174,15 @@ export class RouterCore {
     if (config.vlanId !== undefined && (!Number.isInteger(config.vlanId) || config.vlanId < 1 || config.vlanId > 4094)) {
       throw new Error("Router interface VLAN ID must be between 1 and 4094");
     }
+    const mtu = config.mtu ?? 1500;
+    if (!Number.isInteger(mtu) || mtu < 68 || mtu > 65_535) {
+      throw new RangeError("IPv4 interface MTU must be an integer between 68 and 65535 bytes");
+    }
     const iface: RouterInterface = {
       ...config,
       macAddress: config.macAddress.toLowerCase(),
       status: config.status ?? "up",
+      mtu,
       networkAddress: network.networkAddress,
       prefixLength: network.prefixLength,
     };
@@ -194,6 +204,27 @@ export class RouterCore {
     const iface = this.requireInterface(name);
     iface.status = status;
     return { ...iface };
+  }
+
+  configureInterfaceMtu(name: string, mtu: number): RouterInterface {
+    const iface = this.requireInterface(name);
+    if (!Number.isInteger(mtu) || mtu < 68 || mtu > 65_535) {
+      throw new RangeError("IPv4 interface MTU must be an integer between 68 and 65535 bytes");
+    }
+    iface.mtu = mtu;
+    return { ...iface };
+  }
+
+  reassembleIpv4Fragment(fragment: Uint8Array): Uint8Array | undefined {
+    return this.ipv4Reassembly.push(fragment);
+  }
+
+  advanceIpv4ReassemblyTime(ticks = 1): number {
+    return this.ipv4Reassembly.advanceTime(ticks);
+  }
+
+  getIpv4ReassemblyStats(): Ipv4ReassemblyStats {
+    return this.ipv4Reassembly.getStats();
   }
 
   addStaticRoute(config: StaticRouteConfig): RouteEntry {
