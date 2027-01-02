@@ -1,6 +1,6 @@
-# NetLab Studio — estado do projeto
+# TRAMA — estado do projeto
 
-O NetLab Studio é um laboratório educacional de redes com editor visual 2D e motor determinístico em TypeScript. Este documento registra o escopo entregue na versão atual e separa explicitamente os recursos experimentais e as ideias futuras. O objetivo é evitar que o projeto permaneça indefinidamente em expansão.
+O TRAMA é um laboratório educacional de redes com editor visual 2D e motor determinístico em TypeScript. Este documento registra o escopo entregue na versão atual e separa explicitamente os recursos experimentais e as ideias futuras. O objetivo é evitar que o projeto permaneça indefinidamente em expansão.
 
 ## Escopo entregue
 
