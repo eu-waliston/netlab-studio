@@ -97,6 +97,11 @@ export function App() {
     });
   };
   const pointerUp = () => setDragging(null);
+  const moveNodeFrom3D = (id: string, x: number, y: number) => {
+    updateNode(id, { x, y });
+    const node = document.nodes.find((item) => item.id === id);
+    if (node) setNotice(`${node.name} reposicionado no ambiente 3D e sincronizado com o workspace 2D.`);
+  };
 
   return <main className="app-shell">
     <header className="topbar">
@@ -132,7 +137,7 @@ export function App() {
         </div>
         <div className={`canvas-wrap ${view === "3d" ? "canvas-3d" : ""}`}>
           <div className="canvas-hud"><span>{view === "3d" ? "SCENE · REAL-TIME 3D" : "GRID · 24 PX"}</span><span>{document.nodes.length} NÓS / {document.links.length} LINKS</span></div>
-          {view === "3d" ? <Network3DView nodes={document.nodes} links={document.links} selectedId={selectedId} onSelect={chooseNode} /> : <div className="board" onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={pointerUp}>
+          {view === "3d" ? <Network3DView nodes={document.nodes} links={document.links} selectedId={selectedId} onSelect={chooseNode} onPositionChange={moveNodeFrom3D} /> : <div className="board" onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={pointerUp}>
             <svg className="connections" width="100%" height="100%">
               <defs><linearGradient id="link-gradient"><stop stopColor="#20d9d2"/><stop offset="1" stopColor="#687bff"/></linearGradient></defs>
               {document.links.map((link) => {
