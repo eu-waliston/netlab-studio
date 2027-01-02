@@ -148,6 +148,7 @@ export interface TransmissionResult {
 
 export type Ipv4TraceEvent =
   | { type: "packet-start"; sourceIp: string; destinationIp: string; sourceDeviceId: string }
+  | { type: "switch-hop"; switchId: string; sourceIp: string; destinationIp: string }
   | { type: "router-hop"; routerId: string; ingressInterface: string; egressInterface?: string; sourceIp: string; destinationIp: string; forwarded: boolean; reason?: string }
   | { type: "packet-delivered"; destinationDeviceId: string; sourceIp: string; destinationIp: string }
   | { type: "packet-dropped"; deviceId?: string; sourceIp: string; destinationIp: string; reason: string };
@@ -379,6 +380,7 @@ export class NetworkTopology {
     const queue: Array<{ switchDevice: SwitchCore; forwarding: FrameForwardingResult }> = [{ switchDevice: sourceLink.switchDevice, forwarding: initial }];
     while (queue.length > 0) {
       const current = queue.shift()!;
+      onSwitch?.(current.switchDevice.id);
       for (const egress of current.forwarding.egress) {
         const portKey = `${current.switchDevice.id}:${egress.portId}`;
         const endpoint = this.portLinks.get(portKey);
@@ -419,6 +421,7 @@ export class NetworkTopology {
     startSwitch: SwitchCore,
     ingressPortId: string,
     frame: EthernetFrame,
+    onSwitch?: (switchId: string) => void,
   ): { egressPorts: Set<string>; deliveredTo: Set<string> } {
     const initial = startSwitch.forwardFrame(ingressPortId, frame);
     const egressPorts = new Set<string>();
@@ -528,7 +531,7 @@ export class NetworkTopology {
     const ingressFrame = this.forwardFromSwitch(sourceLink.switchDevice, sourceLink.switchPortId, {
       ...decodedIngress.frame,
       payload: decodedIngress.payload,
-    });
+    }, (switchId) => onTrace?.({ type: "switch-hop", switchId, sourceIp: packet.sourceIp, destinationIp: packet.destinationIp }));
     if (!ingressFrame.egressPorts.has(`${ingress.switchDevice.id}:${ingress.switchPortId}`)) {
       throw new Error("IPv4 frame did not reach the router ingress interface");
     }
@@ -761,6 +764,7 @@ export class NetworkTopology {
           egress.switchDevice,
           egress.switchPortId,
           { ...decodedEgress.frame, payload: decodedEgress.payload },
+          (switchId) => onTrace?.({ type: "switch-hop", switchId, sourceIp: hopForwarding.forwardedPacket!.sourceIp, destinationIp: hopForwarding.forwardedPacket!.destinationIp }),
         );
 
         if (nextRouter) {
