@@ -69,7 +69,7 @@ export function decrementIpv4Ttl(packet: Ipv4Packet): Ipv4Packet {
 export function rewriteIpv4Packet(
   packet: Ipv4Packet,
   addresses: { sourceIp?: string; destinationIp?: string },
-  ports?: { sourcePort?: number; destinationPort?: number },
+  fields?: { sourcePort?: number; destinationPort?: number; icmpIdentifier?: number },
 ): Ipv4Packet {
   const sourceIp = addresses.sourceIp ?? packet.sourceIp;
   const destinationIp = addresses.destinationIp ?? packet.destinationIp;
@@ -78,16 +78,29 @@ export function rewriteIpv4Packet(
 
   let payload = clonePayload(packet.payload);
   if (packet.protocol === "tcp" || packet.protocol === "udp") {
+    if (fields?.icmpIdentifier !== undefined) {
+      throw new Error("ICMP identifiers can only be rewritten on ICMP packets");
+    }
     const transport = payload as TcpSegment | UdpDatagram;
-    if (ports?.sourcePort !== undefined) assertIntegerRange(ports.sourcePort, 1, 65535, "Source port");
-    if (ports?.destinationPort !== undefined) assertIntegerRange(ports.destinationPort, 1, 65535, "Destination port");
+    if (fields?.sourcePort !== undefined) assertIntegerRange(fields.sourcePort, 1, 65535, "Source port");
+    if (fields?.destinationPort !== undefined) assertIntegerRange(fields.destinationPort, 1, 65535, "Destination port");
     payload = {
       ...transport,
-      ...(ports?.sourcePort === undefined ? {} : { sourcePort: ports.sourcePort }),
-      ...(ports?.destinationPort === undefined ? {} : { destinationPort: ports.destinationPort }),
+      ...(fields?.sourcePort === undefined ? {} : { sourcePort: fields.sourcePort }),
+      ...(fields?.destinationPort === undefined ? {} : { destinationPort: fields.destinationPort }),
     };
-  } else if (ports && (ports.sourcePort !== undefined || ports.destinationPort !== undefined)) {
-    throw new Error("Transport ports can only be rewritten on TCP or UDP packets");
+  } else {
+    if (fields?.sourcePort !== undefined || fields?.destinationPort !== undefined) {
+      throw new Error("Transport ports can only be rewritten on TCP or UDP packets");
+    }
+    if (fields?.icmpIdentifier !== undefined) {
+      assertIntegerRange(fields.icmpIdentifier, 0, 65535, "ICMP identifier");
+      const icmp = payload as IcmpMessage;
+      if (icmp.type !== "echo-request" && icmp.type !== "echo-reply") {
+        throw new Error("Only ICMP echo identifiers can be rewritten");
+      }
+      payload = { ...icmp, identifier: fields.icmpIdentifier };
+    }
   }
 
   return { ...packet, sourceIp, destinationIp, payload };

@@ -1,6 +1,7 @@
 import { createIpv4Packet, decrementIpv4Ttl, rewriteIpv4Packet, type IcmpMessage, type Ipv4Packet, type TcpSegment, type UdpDatagram } from "./packet.js";
 import type { RouterCore } from "./router-core.js";
 import type { AclPacket } from "./acl.js";
+import type { NatIcmpPacket } from "./nat.js";
 
 export interface StructuredForwardingResult {
   forwarded: boolean;
@@ -52,23 +53,55 @@ export function forwardStructuredIpv4Packet(router: RouterCore, ingressInterface
   let natApplied = false;
   const role = router.getNatInterfaceRoles().find((entry) => entry.interfaceName === ingressInterface)?.role;
   if (role) {
-    if (packet.protocol !== "tcp" && packet.protocol !== "udp") {
+    if (packet.protocol === "icmp") {
+      const message = packet.payload as IcmpMessage;
+      if (message.identifier === undefined
+        || (message.type !== "echo-request" && message.type !== "echo-reply")) {
+        return { forwarded: false, reason: "unsupported-nat-protocol", ingressInterface, originalPacket: packet, natApplied: false };
+      }
+      const natPacket: NatIcmpPacket = {
+        protocol: "icmp",
+        icmpType: message.type,
+        sourceIp: packet.sourceIp,
+        destinationIp: packet.destinationIp,
+        identifier: message.identifier,
+      };
+      if (role === "inside") {
+        const translated = router.translateNatIcmpOutbound(natPacket);
+        if (!translated) {
+          return { forwarded: false, reason: "unsupported-nat-protocol", ingressInterface, originalPacket: packet, natApplied: false };
+        }
+        candidate = rewriteIpv4Packet(packet, { sourceIp: translated.sourceIp }, {
+          icmpIdentifier: translated.identifier,
+        });
+      } else {
+        const translated = router.translateNatIcmpInbound(natPacket);
+        if (!translated) {
+          return { forwarded: false, reason: "nat-unmatched", ingressInterface, originalPacket: packet, natApplied: false };
+        }
+        candidate = rewriteIpv4Packet(packet, { destinationIp: translated.destinationIp }, {
+          icmpIdentifier: translated.identifier,
+        });
+      }
+      natApplied = true;
+    } else if (packet.protocol === "tcp" || packet.protocol === "udp") {
+      const transport = packet.payload as TcpSegment | UdpDatagram;
+      const natPacket = { protocol: packet.protocol, sourceIp: packet.sourceIp, sourcePort: transport.sourcePort,
+        destinationIp: packet.destinationIp, destinationPort: transport.destinationPort };
+      if (role === "inside") {
+        const translated = router.translateNatOutbound(natPacket);
+        candidate = rewriteIpv4Packet(packet, { sourceIp: translated.sourceIp },
+          { sourcePort: translated.sourcePort, destinationPort: translated.destinationPort });
+      } else {
+        const translated = router.translateNatInbound(natPacket);
+        if (!translated) return { forwarded: false, reason: "nat-unmatched", ingressInterface, originalPacket: packet, natApplied: false };
+        candidate = rewriteIpv4Packet(packet, { destinationIp: translated.destinationIp },
+          { sourcePort: translated.sourcePort, destinationPort: translated.destinationPort });
+      }
+      natApplied = true;
+    } else {
       return { forwarded: false, reason: "unsupported-nat-protocol", ingressInterface, originalPacket: packet, natApplied: false };
     }
-    const transport = packet.payload as TcpSegment | UdpDatagram;
-    const natPacket = { protocol: packet.protocol, sourceIp: packet.sourceIp, sourcePort: transport.sourcePort,
-      destinationIp: packet.destinationIp, destinationPort: transport.destinationPort };
-    if (role === "inside") {
-      const translated = router.translateNatOutbound(natPacket);
-      candidate = rewriteIpv4Packet(packet, { sourceIp: translated.sourceIp },
-        { sourcePort: translated.sourcePort, destinationPort: translated.destinationPort });
-    } else {
-      const translated = router.translateNatInbound(natPacket);
-      if (!translated) return { forwarded: false, reason: "nat-unmatched", ingressInterface, originalPacket: packet, natApplied: false };
-      candidate = rewriteIpv4Packet(packet, { destinationIp: translated.destinationIp },
-        { sourcePort: translated.sourcePort, destinationPort: translated.destinationPort });
-    }
-    natApplied = true;
   }
   const route = router.route(candidate.destinationIp);
   if (!route.reachable || !route.egressInterface) {
