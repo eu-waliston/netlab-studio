@@ -257,14 +257,16 @@ describe("NetworkTopology ICMP NAT forwarding", () => {
     expect(inbound.deliveredTo).toEqual([]);
     expect(client.getReceivedFrames().some((frame) => {
       try {
-        return readSerializedIpv4Packet(frame.payload as Uint8Array).payload.type === "echo-reply";
+        const packet = readSerializedIpv4Packet(frame.payload as Uint8Array);
+        return packet.protocol === "icmp" && packet.payload.type === "echo-reply";
       } catch {
         return false;
       }
     })).toBe(false);
     expect(server.getReceivedFrames().some((frame) => {
       try {
-        return readSerializedIpv4Packet(frame.payload as Uint8Array).payload.type === "echo-request";
+        const packet = readSerializedIpv4Packet(frame.payload as Uint8Array);
+        return packet.protocol === "icmp" && packet.payload.type === "echo-request";
       } catch {
         return false;
       }
