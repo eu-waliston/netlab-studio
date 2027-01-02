@@ -227,7 +227,7 @@ export function Network3DView({ nodes, links, selectedId, onSelect, onPositionCh
       }
 
       const base = new THREE.Mesh(new THREE.BoxGeometry(node.kind === "pc" ? 1.12 : 2.02, 0.08, 1.2), material(0x253a4c, 0.8));
-      base.position.y = node.kind === "pc" ? -0.29 : -0.31;
+      base.position.y = node.kind === "server" ? -0.30 : node.kind === "router" ? -0.25 : node.kind === "pc" ? -0.30 : -0.23;
       group.add(base);
       const halo = new THREE.Mesh(
         new THREE.RingGeometry(0.8, 0.86, 48),
