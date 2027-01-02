@@ -146,6 +146,15 @@ export interface TransmissionResult {
   deliveredTo: string[];
 }
 
+export type Ipv4TraceEvent =
+  | { type: "packet-start"; sourceIp: string; destinationIp: string; sourceDeviceId: string }
+  | { type: "switch-hop"; switchId: string; sourceIp: string; destinationIp: string }
+  | { type: "router-hop"; routerId: string; ingressInterface: string; egressInterface?: string; sourceIp: string; destinationIp: string; forwarded: boolean; reason?: string }
+  | { type: "packet-delivered"; destinationDeviceId: string; sourceIp: string; destinationIp: string }
+  | { type: "packet-dropped"; deviceId?: string; sourceIp: string; destinationIp: string; reason: string };
+
+export type Ipv4TraceObserver = (event: Ipv4TraceEvent) => void;
+
 export interface NatForwardingResult {
   routerId: string;
   direction: "outbound" | "inbound";
@@ -411,6 +420,7 @@ export class NetworkTopology {
     startSwitch: SwitchCore,
     ingressPortId: string,
     frame: EthernetFrame,
+    onSwitch?: (switchId: string) => void,
   ): { egressPorts: Set<string>; deliveredTo: Set<string> } {
     const initial = startSwitch.forwardFrame(ingressPortId, frame);
     const egressPorts = new Set<string>();
@@ -421,6 +431,7 @@ export class NetworkTopology {
     ];
     while (queue.length > 0) {
       const current = queue.shift()!;
+      onSwitch?.(current.switchDevice.id);
       for (const egress of current.forwarding.egress) {
         const key = `${current.switchDevice.id}:${egress.portId}`;
         egressPorts.add(key);
@@ -463,6 +474,7 @@ export class NetworkTopology {
     ingressInterfaceName: string,
     packet: Ipv4Packet,
     expectedChecksums?: PacketChecksums,
+    onTrace?: Ipv4TraceObserver,
   ): { forwarding: StructuredForwardingResult; deliveredTo: string[]; arp?: { ingressResolved: boolean; egressResolved: boolean }; transport?: TransportResult } {
     const router = this.routers.get(routerId);
     if (!router) throw new Error(`Router ${routerId} does not exist`);
@@ -489,6 +501,8 @@ export class NetworkTopology {
     if (sourceLink.switchDevice.id !== ingress.switchDevice.id && !this.hasSwitchPath(sourceLink.switchDevice.id, ingress.switchDevice.id, ingressVlan)) {
       throw new Error("Source host cannot reach the router ingress VLAN through the switch topology");
     }
+
+    onTrace?.({ type: "packet-start", sourceIp: packet.sourceIp, destinationIp: packet.destinationIp, sourceDeviceId: source.id });
 
     // Resolve the directly connected router interface with an Ethernet ARP broadcast.
     let ingressArpResolved = source.resolveArp(ingressInterface.ipAddress) === ingressInterface.macAddress;
@@ -517,7 +531,7 @@ export class NetworkTopology {
     const ingressFrame = this.forwardFromSwitch(sourceLink.switchDevice, sourceLink.switchPortId, {
       ...decodedIngress.frame,
       payload: decodedIngress.payload,
-    });
+    }, (switchId) => onTrace?.({ type: "switch-hop", switchId, sourceIp: packet.sourceIp, destinationIp: packet.destinationIp }));
     if (!ingressFrame.egressPorts.has(`${ingress.switchDevice.id}:${ingress.switchPortId}`)) {
       throw new Error("IPv4 frame did not reach the router ingress interface");
     }
@@ -571,6 +585,16 @@ export class NetworkTopology {
       const hopForwarding = forwardStructuredIpv4Packet(currentRouter, currentIngressInterfaceName, currentPacket);
       natAppliedOnPath ||= hopForwarding.natApplied;
       lastForwarding = hopForwarding;
+      onTrace?.({
+        type: "router-hop",
+        routerId: currentRouterId,
+        ingressInterface: currentIngressInterfaceName,
+        ...(hopForwarding.egressInterface ? { egressInterface: hopForwarding.egressInterface } : {}),
+        sourceIp: currentPacket.sourceIp,
+        destinationIp: currentPacket.destinationIp,
+        forwarded: hopForwarding.forwarded,
+        ...(!hopForwarding.forwarded ? { reason: hopForwarding.reason } : {}),
+      });
       if (!hopForwarding.forwarded || !hopForwarding.forwardedPacket || !hopForwarding.egressInterface) {
         if (!hopForwarding.icmpErrorPacket) {
           return {
@@ -740,6 +764,7 @@ export class NetworkTopology {
           egress.switchDevice,
           egress.switchPortId,
           { ...decodedEgress.frame, payload: decodedEgress.payload },
+          (switchId) => onTrace?.({ type: "switch-hop", switchId, sourceIp: hopForwarding.forwardedPacket!.sourceIp, destinationIp: hopForwarding.forwardedPacket!.destinationIp }),
         );
 
         if (nextRouter) {
@@ -797,6 +822,7 @@ export class NetworkTopology {
           responseDeliveries.push(...response.deliveredTo);
         }
       }
+      onTrace?.({ type: "packet-delivered", destinationDeviceId: destination!.id, sourceIp: packet.sourceIp, destinationIp: packet.destinationIp });
       return {
         forwarding: { ...hopForwarding, natAppliedOnPath },
         deliveredTo: [...new Set([...deliveredTo, ...responseDeliveries])],
@@ -805,6 +831,7 @@ export class NetworkTopology {
       };
     }
 
+    onTrace?.({ type: "packet-dropped", sourceIp: packet.sourceIp, destinationIp: packet.destinationIp, reason: "no-route" });
     const forwarding = {
       ...(lastForwarding ?? {
         forwarded: false,
