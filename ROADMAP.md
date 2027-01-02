@@ -11,7 +11,7 @@ Este documento separa o que já existe do que ainda precisa ser construído. O p
 - [x] IPv4, subnetting, DHCP básico, ARP e ping ICMP.
 - [x] Router core com interfaces, rotas conectadas/estáticas e longest-prefix match.
 - [x] ACL IPv4 por interface e direção.
-- [x] NAT estático e PAT com integração parcial ao encaminhamento estruturado.
+- [x] NAT estático e PAT para TCP/UDP e ICMP Echo, integrados ao encaminhamento estruturado; ICMP errors citados permanecem fora do escopo atual.
 - [x] Modelos estruturados IPv4, TCP e UDP.
 - [x] Transporte TCP/UDP determinístico e encaminhamento IPv4 estruturado (limites documentados em TRANSPORT-INTEGRATION.md).
 
@@ -29,7 +29,9 @@ Este documento separa o que já existe do que ainda precisa ser construído. O p
 - [x] Adicionar checksums IPv4/TCP/UDP/ICMP e validação de pacotes.
 - [ ] Implementar fragmentação IPv4 e remontagem com limites e expiração.
 - [x] Implementar NAT estático e PAT bidirecional para TCP/UDP no encaminhamento real da topologia, com ACLs avaliadas nos limites de entrada e saída.
-- [ ] Ampliar NAT para ICMP e adicionar expiração/limpeza determinística dos estados de tradução.
+- [x] Implementar NAT estático para ICMP Echo e PAT para echo-request/echo-reply, incluindo tradução do identificador ICMP no encaminhamento Ethernet real.
+- [x] Adicionar expiração determinística de traduções PAT TCP/UDP e ICMP por relógio lógico da simulação; o timeout padrão é 300 ticks e pode ser avançado explicitamente pelo laboratório.
+- [ ] Traduzir ICMP destination-unreachable/time-exceeded com inspeção dos cabeçalhos citados; expiração por protocolo/estado TCP mais específico permanece pendente.
 
 ### P1 — Serviços de rede
 - [ ] DNS autoritativo/cache, tipos A/AAAA/CNAME e resolução via topologia.
