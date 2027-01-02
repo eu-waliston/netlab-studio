@@ -1,7 +1,7 @@
 import { getIpv4Network, ipv4ToNumber, isInSameSubnet } from "./ipv4.js";
 import type { PortStatus } from "./types.js";
 import { AccessControlList, type AclDecision, type AclDirection, type AclPacket } from "./acl.js";
-import { NatCore, type NatPacket, type NatTranslation } from "./nat.js";
+import { NatCore, type NatIcmpPacket, type NatIcmpTranslation, type NatPacket, type NatTranslation } from "./nat.js";
 
 export type NatInterfaceRole = "inside" | "outside";
 
@@ -115,6 +115,41 @@ export class RouterCore {
     const outside = this.requireInterface(outsideEntry[0]);
     if (outside.status !== "up") throw new Error("NAT outside interface is down");
     return this.nat.translateInbound(packet);
+  }
+
+  translateNatIcmpOutbound(packet: NatIcmpPacket): NatIcmpTranslation {
+    const inside = [...this.natInterfaceRoles.values()].includes("inside");
+    if (!inside) throw new Error("NAT requires at least one inside interface");
+    const outsideEntry = [...this.natInterfaceRoles.entries()].find(([, role]) => role === "outside");
+    if (!outsideEntry) throw new Error("NAT outside interface is not configured");
+    const outside = this.requireInterface(outsideEntry[0]);
+    if (outside.status !== "up") throw new Error("NAT outside interface is down");
+    return this.nat.translateIcmpOutbound(packet, outside.ipAddress);
+  }
+
+  translateNatIcmpInbound(packet: NatIcmpPacket): NatIcmpTranslation | undefined {
+    const outsideEntry = [...this.natInterfaceRoles.entries()].find(([, role]) => role === "outside");
+    if (!outsideEntry) throw new Error("NAT outside interface is not configured");
+    const outside = this.requireInterface(outsideEntry[0]);
+    if (outside.status !== "up") throw new Error("NAT outside interface is down");
+    return this.nat.translateIcmpInbound(packet);
+  }
+
+  /** Advance the router's deterministic NAT clock and expire idle PAT mappings. */
+  advanceNatTime(ticks = 1) {
+    return this.nat.advanceTime(ticks);
+  }
+
+  expireNatTranslations(): number {
+    return this.nat.expirePatTranslations();
+  }
+
+  getNatLogicalTime(): number {
+    return this.nat.getLogicalTime();
+  }
+
+  getIcmpNatTranslations() {
+    return this.nat.getIcmpPatTranslations();
   }
 
   getNatInterfaceRoles(): Array<{ interfaceName: string; role: NatInterfaceRole }> {
