@@ -176,3 +176,7 @@ Ainda não há uma licença open source definida neste repositório. Até que um
 ---
 
 Desenvolvido por [Waliston Euripedes](https://github.com/eu-waliston).
+
+### Visualização 3D
+
+O Studio inclui um ambiente 3D interativo com Three.js, racks, equipamentos, cabos espaciais e seleção sincronizada com o Inspector. Consulte [`docs/3d-environment.md`](docs/3d-environment.md) para os controles e limites desta visualização.
