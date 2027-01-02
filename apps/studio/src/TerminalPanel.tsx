@@ -21,18 +21,6 @@ interface Line {
   command: string;
   output: string;
 }
-const suggestions = [
-  "enable",
-  "show vlan",
-  "show interfaces",
-  "show running-config",
-  "configure terminal",
-  "exit",
-  "end",
-  "vlan 10",
-  "interface GigabitEthernet0/1",
-  "ip address",
-];
 export function TerminalPanel({ topology, nodes, onUpdate }: Props) {
   const devices = useMemo(
     () => nodes.map((n) => ({ id: n.id, name: n.name, kind: n.kind })),
@@ -67,9 +55,10 @@ export function TerminalPanel({ topology, nodes, onUpdate }: Props) {
   const cliMap = cliMapRef.current;
   const active = cliMap.get(selectedId);
   const prompt = active ? active.execute("").prompt : "device>";
-  const matches = suggestions.filter((s) =>
-    s.toLowerCase().startsWith(command.toLowerCase()),
-  );
+  const selectedDevice = devices.find((device) => device.id === selectedId);
+  const isRouter = selectedDevice?.kind === "router";
+  const suggestions = !active ? ["help"] : active.mode === "user" ? ["enable", "help", "?"] : active.mode === "privileged" ? (isRouter ? ["show ip interface brief", "show ip route", "show access-lists", "show ip nat translations", "show running-config", "configure terminal", "disable", "help"] : ["show vlan brief", "show interfaces status", "show mac address-table", "show running-config", "configure terminal", "disable", "help"]) : active.mode === "global-config" ? (isRouter ? ["interface GigabitEthernet0/0", "ip route", "ip access-list extended", "ip nat static", "end", "exit", "help"] : ["hostname SW-01", "vlan 10", "interface GigabitEthernet0/1", "end", "exit", "help"]) : active.mode === "interface-config" ? (isRouter ? ["ip address", "shutdown", "no shutdown", "ip nat inside", "ip nat outside", "exit", "end", "help"] : ["switchport mode access", "switchport access vlan 10", "switchport trunk allowed vlan 10,20", "shutdown", "no shutdown", "exit", "end", "help"]) : ["name USERS", "exit", "end", "help"];
+  const matches = suggestions.filter((s) => s.toLowerCase().startsWith(command.toLowerCase()));
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const value = command.trim();
