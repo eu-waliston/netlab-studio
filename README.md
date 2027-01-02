@@ -1,8 +1,12 @@
-# NetLab Studio
+# TRAMA
+
+**Construa. Conecte. Experimente.**
+
+TRAMA é um laboratório interativo de engenharia de redes, criado no Brasil para projetar topologias, explorar protocolos e compreender o funcionamento das redes de computadores.
 
 **Um laboratório virtual para construir topologias, explorar protocolos e entender redes de computadores na prática.**
 
-NetLab Studio é um projeto educacional em desenvolvimento que combina um editor visual de topologias com um motor de rede determinístico escrito em TypeScript. A proposta é aproximar o que aparece no diagrama do comportamento que acontece dentro da rede: dispositivos, enlaces, quadros, pacotes e encaminhamento.
+TRAMA é um projeto educacional em desenvolvimento que combina um editor visual de topologias com um motor de rede determinístico escrito em TypeScript. A proposta é aproximar o que aparece no diagrama do comportamento que acontece dentro da rede: dispositivos, enlaces, quadros, pacotes e encaminhamento.
 
 > **Status:** versão educacional 0.1 com escopo principal entregue. O motor cobre switching, VLAN, IPv4, roteamento, ACL, NAT/PAT, transporte determinístico e serviços DNS/HTTP/DHCP simplificados. Os limites e recursos adiados estão documentados em [ROADMAP.md](./ROADMAP.md).
 
@@ -53,7 +57,7 @@ O escopo abaixo reflete o código e o roadmap atual do repositório. Implementa�
 O repositório é um monorepo \`pnpm\` orquestrado pelo Turborepo:
 
 \`\`\`text
-netlab-studio/
+trama/
 ├── apps/
 │   ├── landing/             # Landing page do projeto
 │   └── studio/              # Editor visual de topologias

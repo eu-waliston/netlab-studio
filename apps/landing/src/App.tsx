@@ -53,7 +53,7 @@ function NetworkPreview() {
 export function App() {
   return <main>
     <nav className="nav container">
-      <a className="brand" href="#top" aria-label="NetLab Studio início"><span className="brand-symbol">N<span>.</span></span><span>NETLAB <b>STUDIO</b><small>NETWORK LEARNING ENVIRONMENT</small></span></a>
+      <a className="brand" href="#top" aria-label="TRAMA início"><span className="brand-symbol">T<span>✳</span></span><span>TRAMA<small>NETWORK ENGINEERING STUDIO</small></span></a>
       <div className="nav-links"><a href="#plataforma">Plataforma</a><a href="#engine">Network engine</a><a href="#roadmap">Roadmap</a></div>
       <a className="nav-cta" href={repository} target="_blank" rel="noreferrer">Ver no GitHub <span>↗</span></a>
     </nav>
@@ -73,7 +73,7 @@ export function App() {
     <section className="ticker" aria-label="Tecnologias e conceitos"><div className="ticker-track"><span>ETHERNET</span><i>✳</i><span>VLAN</span><i>✳</i><span>IPv4</span><i>✳</i><span>ROUTING</span><i>✳</i><span>ACL</span><i>✳</i><span>NAT / PAT</span><i>✳</i><span>TCP / UDP</span><i>✳</i><span>ETHERNET</span><i>✳</i><span>VLAN</span><i>✳</i><span>IPv4</span><i>✳</i><span>ROUTING</span></div></section>
 
     <section className="section container" id="plataforma">
-      <div className="section-heading"><div><div className="eyebrow">01 — A PLATAFORMA</div><h2>Do diagrama ao<br/><span>comportamento real.</span></h2></div><p>O NetLab Studio aproxima a representação visual da rede de um motor que modela seu funcionamento. Menos caixas estáticas. Mais entendimento.</p></div>
+      <div className="section-heading"><div><div className="eyebrow">01 — A PLATAFORMA</div><h2>Do diagrama ao<br/><span>comportamento real.</span></h2></div><p>O TRAMA aproxima a representação visual da rede de um motor que modela seu funcionamento. Menos caixas estáticas. Mais entendimento.</p></div>
       <div className="capability-grid">{capabilities.map((item) => <article className="capability-card" key={item.number}><div className="card-top"><span>{item.number}</span><span className="capability-icon">{item.icon}</span></div><h3>{item.title}</h3><p>{item.description}</p><div className="card-tag">{item.tag}</div></article>)}</div>
     </section>
 
@@ -89,6 +89,6 @@ export function App() {
 
     <section className="closing container"><div className="closing-orbit">N<span>.</span></div><div><div className="eyebrow">04 — EXPLORE O PROJETO</div><h2>Entenda a rede.<br/><span>Pacote por pacote.</span></h2><p>O laboratório está em desenvolvimento ativo. Acompanhe o código, os testes e as próximas entregas.</p><a className="button-primary" href={repository} target="_blank" rel="noreferrer">Acompanhar no GitHub <span>↗</span></a></div><div className="closing-coordinate">LAT 00°00'00"<br/>NET 192.168.0.0/24</div></section>
 
-    <footer className="footer container"><a className="footer-brand" href="#top">NETLAB <b>STUDIO</b></a><span>UM PROJETO OPEN SOURCE EM CONSTRUÇÃO.</span><a href={repository} target="_blank" rel="noreferrer">GITHUB ↗</a><span>© 2027 NETLAB STUDIO</span></footer>
+    <footer className="footer container"><a className="footer-brand" href="#top">NETLAB <b>STUDIO</b></a><span>UM PROJETO OPEN SOURCE EM CONSTRUÇÃO.</span><a href={repository} target="_blank" rel="noreferrer">GITHUB ↗</a><span>© 2027 TRAMA</span></footer>
   </main>;
 }

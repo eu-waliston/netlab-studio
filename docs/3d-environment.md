@@ -1,4 +1,4 @@
-# Ambiente 3D do NetLab Studio
+# Ambiente 3D do TRAMA
 
 O workspace 3D usa Three.js e representa a mesma `TopologyDocument` do editor 2D. Ele não cria uma topologia paralela nem altera o motor de rede.
 
