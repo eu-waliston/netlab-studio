@@ -32,6 +32,24 @@ export interface NatIcmpTranslation extends NatIcmpPacket {
   type: "static" | "pat";
 }
 
+export interface NatQuotedPacket {
+  protocol: NatProtocol | "icmp";
+  sourceIp: string;
+  destinationIp: string;
+  sourcePort?: number;
+  destinationPort?: number;
+  icmpType?: NatIcmpType;
+  icmpIdentifier?: number;
+}
+
+export interface NatIcmpErrorTranslation {
+  destinationIp: string;
+  quotedSourceIp: string;
+  quotedSourcePort?: number;
+  quotedIcmpIdentifier?: number;
+  type: "static" | "pat";
+}
+
 export interface PatEntry {
   protocol: NatProtocol;
   insideIp: string;
@@ -192,6 +210,71 @@ export class NatCore {
       ...packet,
       destinationIp: entry.insideIp,
       identifier: entry.insideIdentifier,
+      type: "pat",
+    };
+  }
+
+  /**
+   * Resolves an inbound ICMP error against the translated packet quoted inside
+   * it. The result restores the original inside destination and quoted source
+   * tuple for static NAT, TCP/UDP PAT, or ICMP Echo PAT.
+   */
+  translateIcmpErrorInbound(
+    quoted: NatQuotedPacket,
+    outerDestinationIp: string,
+  ): NatIcmpErrorTranslation | undefined {
+    this.expirePatTranslations();
+    ipv4ToNumber(outerDestinationIp);
+    ipv4ToNumber(quoted.sourceIp);
+    ipv4ToNumber(quoted.destinationIp);
+    if (quoted.sourceIp !== outerDestinationIp) return undefined;
+
+    const staticEntry = [...this.staticMappings.entries()]
+      .find(([, globalIp]) => globalIp === quoted.sourceIp);
+    if (staticEntry) {
+      return {
+        destinationIp: staticEntry[0],
+        quotedSourceIp: staticEntry[0],
+        type: "static",
+      };
+    }
+
+    if (quoted.protocol === "tcp" || quoted.protocol === "udp") {
+      if (!Number.isInteger(quoted.sourcePort) || !Number.isInteger(quoted.destinationPort)) return undefined;
+      const entry = this.patEntries.find((candidate) =>
+        candidate.protocol === quoted.protocol
+        && candidate.publicIp === quoted.sourceIp
+        && candidate.publicIp === outerDestinationIp
+        && candidate.publicPort === quoted.sourcePort
+        && candidate.remoteIp === quoted.destinationIp
+        && candidate.remotePort === quoted.destinationPort,
+      );
+      if (!entry) return undefined;
+      entry.lastUsedAt = this.logicalTime;
+      return {
+        destinationIp: entry.insideIp,
+        quotedSourceIp: entry.insideIp,
+        quotedSourcePort: entry.insidePort,
+        type: "pat",
+      };
+    }
+
+    if (quoted.icmpType !== "echo-request"
+      || !Number.isInteger(quoted.icmpIdentifier)
+      || quoted.icmpIdentifier! < 0
+      || quoted.icmpIdentifier! > 65535) return undefined;
+    const entry = this.icmpPatEntries.find((candidate) =>
+      candidate.publicIp === quoted.sourceIp
+      && candidate.publicIp === outerDestinationIp
+      && candidate.publicIdentifier === quoted.icmpIdentifier
+      && candidate.remoteIp === quoted.destinationIp,
+    );
+    if (!entry) return undefined;
+    entry.lastUsedAt = this.logicalTime;
+    return {
+      destinationIp: entry.insideIp,
+      quotedSourceIp: entry.insideIp,
+      quotedIcmpIdentifier: entry.insideIdentifier,
       type: "pat",
     };
   }
