@@ -13,6 +13,15 @@ export interface StudioNode {
   dnsServer?: string;
   vlanId?: number;
   vlans?: number[];
+  switchHostname?: string;
+  switchVlans?: Array<{ id: number; name: string }>;
+  switchPorts?: Array<{
+    name: string;
+    mode: "access" | "trunk";
+    accessVlan: number;
+    allowedVlans: number[];
+    adminStatus: "up" | "down";
+  }>;
   routerInterfaces?: Array<{ name: string; ip: string; subnetMask: string; vlanId?: number; status?: 'up' | 'down' }>;
 }
 export interface StudioLink {
@@ -52,8 +61,13 @@ export function compileTopology(document: TopologyDocument): NetworkTopology {
 
   document.nodes.forEach((node, index) => {
     if (node.kind === "switch") {
-      const device = new SwitchCore(node.id, 24, node.name);
-      for (const vlanId of node.vlans ?? []) if (vlanId !== 1) device.createVlan(vlanId, `VLAN-${vlanId}`);
+      const device = new SwitchCore(node.id, 24, node.switchHostname ?? node.name);
+      for (const vlanId of node.vlans ?? []) if (vlanId !== 1) { const vlan = node.switchVlans?.find((item) => item.id === vlanId); device.createVlan(vlanId, vlan?.name ?? `VLAN-${vlanId}`); }
+      for (const port of node.switchPorts ?? []) {
+        if (port.mode === "access") device.configureAccessPort(port.name, port.accessVlan);
+        else device.configureTrunkPort(port.name, port.allowedVlans);
+        device.setPortAdminStatus(port.name, port.adminStatus);
+      }
       topology.addSwitch(device);
       switches.set(node.id, device);
     } else if (node.kind === "router") {

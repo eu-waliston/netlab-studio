@@ -98,3 +98,37 @@ describe("topology editor engine bridge", () => {
     expect(() => compileTopology(empty)).not.toThrow();
   });
 });
+
+  it("restores switch port mode, VLAN membership, administrative state and hostname", () => {
+    const configured: TopologyDocument = {
+      version: 1,
+      name: "Persisted switch CLI",
+      nodes: [
+        {
+          id: "sw",
+          kind: "switch",
+          name: "CORE-SW",
+          x: 0,
+          y: 0,
+          switchHostname: "CORE-SW",
+          switchVlans: [{ id: 10, name: "USERS" }, { id: 20, name: "SERVERS" }],
+          vlans: [10, 20],
+          switchPorts: [
+            { name: "GigabitEthernet0/1", mode: "access", accessVlan: 10, allowedVlans: [10], adminStatus: "down" },
+            { name: "GigabitEthernet0/2", mode: "trunk", accessVlan: 1, allowedVlans: [10, 20], adminStatus: "up" }
+          ]
+        }
+      ],
+      links: []
+    };
+    const topology = compileTopology(configured);
+    const snapshot = topology.getSwitches()[0]!.snapshot();
+    expect(snapshot.hostname).toBe("CORE-SW");
+    expect(snapshot.vlans.find((vlan) => vlan.id === 10)?.name).toBe("USERS");
+    expect(snapshot.ports.find((port) => port.name === "GigabitEthernet0/1")).toMatchObject({
+      mode: "access", accessVlan: 10, adminStatus: "down"
+    });
+    expect(snapshot.ports.find((port) => port.name === "GigabitEthernet0/2")).toMatchObject({
+      mode: "trunk", allowedVlans: [10, 20], adminStatus: "up"
+    });
+  });
