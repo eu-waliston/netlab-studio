@@ -43,12 +43,28 @@ export function TerminalPanel({ topology, nodes, onUpdate }: Props) {
   const [lines, setLines] = useState<Line[]>([]);
   const [historyIndex, setHistoryIndex] = useState(-1);
   const inputRef = useRef<HTMLInputElement>(null);
-  const cliMap = useMemo(() => {
-    const map = new Map<string, SwitchCli | RouterCli>();
-    topology.getSwitches().forEach((d) => map.set(d.id, new SwitchCli(d)));
-    topology.getRouters().forEach((d) => map.set(d.id, new RouterCli(d)));
-    return map;
-  }, [topology]);
+  // Keep interpreters stable while the topology is rebuilt after node updates.
+  // Rebind them to the latest core instances instead of resetting their CLI mode.
+  const cliMapRef = useRef(new Map<string, SwitchCli | RouterCli>());
+  const currentDevices = [
+    ...topology.getSwitches().map((device) => ({ id: device.id, device, kind: "switch" as const })),
+    ...topology.getRouters().map((device) => ({ id: device.id, device, kind: "router" as const })),
+  ];
+  const currentIds = new Set(currentDevices.map((item) => item.id));
+  for (const id of cliMapRef.current.keys()) {
+    if (!currentIds.has(id)) cliMapRef.current.delete(id);
+  }
+  for (const item of currentDevices) {
+    const existing = cliMapRef.current.get(item.id);
+    if (item.kind === "switch") {
+      if (existing instanceof SwitchCli) existing.setDevice(item.device);
+      else cliMapRef.current.set(item.id, new SwitchCli(item.device));
+    } else {
+      if (existing instanceof RouterCli) existing.setDevice(item.device);
+      else cliMapRef.current.set(item.id, new RouterCli(item.device));
+    }
+  }
+  const cliMap = cliMapRef.current;
   const active = cliMap.get(selectedId);
   const prompt = active ? active.execute("").prompt : "device>";
   const matches = suggestions.filter((s) =>
