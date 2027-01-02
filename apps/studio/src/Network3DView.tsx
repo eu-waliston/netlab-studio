@@ -125,27 +125,107 @@ export function Network3DView({ nodes, links, selectedId, onSelect, onPositionCh
       group.position.copy(position);
       group.userData.deviceId = node.id;
       const color = COLORS[node.kind];
-      const chassis = new THREE.Mesh(
-        new THREE.BoxGeometry(node.kind === "server" ? 1.75 : 1.55, node.kind === "server" ? 0.48 : 0.38, 0.95),
-        material(node.kind === "router" ? 0x27304d : 0x172b3d, 0.82),
-      );
-      chassis.castShadow = true;
-      chassis.receiveShadow = true;
-      group.add(chassis);
-      const face = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.23, 0.035), material(0x0a1521, 0.25));
-      face.position.set(0, -0.015, 0.49);
-      group.add(face);
-      const portCount = node.kind === "switch" ? 8 : node.kind === "router" ? 4 : node.kind === "server" ? 2 : 1;
-      for (let port = 0; port < portCount; port += 1) {
-        const led = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.055, 0.035), material(port % 3 === 0 ? color : 0x55728b, 0.1));
-        led.position.set(-0.55 + port * (1.1 / Math.max(portCount - 1, 1)), -0.02, 0.515);
+      const dark = material(0x07121d, 0.35);
+      const panel = material(0x101f2d, 0.72);
+      const steel = material(0x354b5e, 0.82);
+      const portSocket = material(0x02070d, 0.18);
+      const contact = material(0x9bb2c2, 0.7);
+      const ledOn = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.5, metalness: 0.1, roughness: 0.25 });
+
+      const addBox = (width: number, height: number, depth: number, mat: THREE.Material, px: number, py: number, pz: number) => {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), mat);
+        mesh.position.set(px, py, pz);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        group.add(mesh);
+        return mesh;
+      };
+      const addLed = (px: number, py: number, pz: number, size = 0.045) => {
+        const led = new THREE.Mesh(new THREE.BoxGeometry(size, size, 0.018), ledOn);
+        led.position.set(px, py, pz);
         group.add(led);
+      };
+      const addRj45 = (px: number, py: number, pz: number, width = 0.135, height = 0.115) => {
+        // Recessed RJ45 socket, metallic contact strip and latch detail.
+        addBox(width + 0.035, height + 0.035, 0.025, dark, px, py, pz);
+        addBox(width, height, 0.018, portSocket, px, py, pz + 0.017);
+        addBox(width * 0.68, 0.012, 0.008, contact, px, py + height * 0.31, pz + 0.03);
+        addBox(width * 0.56, 0.009, 0.008, steel, px, py - height * 0.28, pz + 0.03);
+      };
+
+      if (node.kind === "switch") {
+        // Enterprise 1U switch with a continuous port bank and ventilation.
+        addBox(1.85, 0.38, 1.08, material(0x182a3a, 0.88), 0, 0, 0);
+        addBox(1.72, 0.23, 0.035, panel, 0, -0.015, 0.55);
+        for (let port = 0; port < 8; port += 1) {
+          const px = -0.72 + port * 0.205;
+          addRj45(px, -0.015, 0.575, 0.135, 0.12);
+          addLed(px - 0.045, 0.105, 0.575, 0.028);
+          addLed(px + 0.045, 0.105, 0.575, 0.028);
+        }
+        for (let vent = 0; vent < 13; vent += 1) {
+          addBox(0.035, 0.012, 0.018, dark, -0.72 + vent * 0.12, 0.205, 0.28);
+        }
+        addBox(0.12, 0.12, 0.035, steel, 0.79, 0.015, 0.56);
+        addLed(-0.82, 0.02, 0.575, 0.04);
+      } else if (node.kind === "router") {
+        // Compact edge router with WAN/LAN separation and status panel.
+        addBox(1.62, 0.42, 1.02, material(0x222b40, 0.84), 0, 0, 0);
+        addBox(1.48, 0.25, 0.035, panel, 0, -0.015, 0.52);
+        for (let port = 0; port < 4; port += 1) {
+          const px = -0.48 + port * 0.32;
+          addRj45(px, -0.015, 0.548, 0.17, 0.14);
+          addLed(px, 0.105, 0.55, 0.032);
+        }
+        addBox(0.18, 0.14, 0.04, steel, 0.62, 0.005, 0.55);
+        addLed(0.62, 0.015, 0.58, 0.045);
+        for (let vent = 0; vent < 7; vent += 1) {
+          addBox(0.025, 0.012, 0.32, dark, -0.58 + vent * 0.1, 0.215, -0.12);
+        }
+        // Two short antenna bases give the router a distinct silhouette.
+        for (const ax of [-0.58, 0.58]) {
+          const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, 0.42, 8), steel);
+          antenna.position.set(ax, 0.34, -0.35);
+          antenna.rotation.z = ax < 0 ? -0.12 : 0.12;
+          antenna.castShadow = true;
+          group.add(antenna);
+        }
+      } else if (node.kind === "server") {
+        // 2U server: drive caddies, status indicators, handles and ventilation.
+        addBox(1.92, 0.52, 1.12, material(0x172533, 0.9), 0, 0, 0);
+        addBox(1.82, 0.37, 0.04, panel, 0, 0, 0.57);
+        for (let bay = 0; bay < 4; bay += 1) {
+          const px = -0.61 + bay * 0.405;
+          addBox(0.34, 0.25, 0.045, steel, px, 0.015, 0.605);
+          addBox(0.27, 0.17, 0.018, dark, px, 0.015, 0.635);
+          addBox(0.08, 0.08, 0.018, panel, px + 0.105, 0.015, 0.65);
+          addLed(px - 0.11, -0.115, 0.65, 0.035);
+        }
+        addBox(0.1, 0.3, 0.05, steel, -0.88, 0, 0.59);
+        addBox(0.1, 0.3, 0.05, steel, 0.88, 0, 0.59);
+        addLed(0.72, 0.17, 0.62, 0.04);
+        addLed(0.82, 0.17, 0.62, 0.04);
+      } else {
+        // Desktop workstation tower with front I/O, power button and side ventilation.
+        addBox(0.82, 0.78, 0.86, material(0x1b2b3a, 0.82), 0, 0.13, 0);
+        addBox(0.69, 0.65, 0.035, panel, 0, 0.13, 0.45);
+        addBox(0.52, 0.045, 0.025, steel, 0, 0.38, 0.475);
+        addBox(0.18, 0.025, 0.025, dark, 0, 0.29, 0.475);
+        addBox(0.045, 0.055, 0.025, steel, -0.2, 0.21, 0.475);
+        addBox(0.045, 0.055, 0.025, steel, -0.12, 0.21, 0.475);
+        addLed(0.22, 0.31, 0.48, 0.055);
+        for (let vent = 0; vent < 8; vent += 1) {
+          addBox(0.025, 0.012, 0.018, dark, -0.23 + vent * 0.065, -0.12, 0.475);
+        }
+        addRj45(0, -0.18, 0.475, 0.16, 0.13);
+        addBox(0.58, 0.5, 0.025, dark, 0, 0.13, -0.45);
+        for (let vent = 0; vent < 6; vent += 1) {
+          addBox(0.025, 0.34, 0.02, steel, -0.2 + vent * 0.08, 0.13, -0.47);
+        }
       }
-      const top = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.035, 0.38), material(color, 0.65));
-      top.position.y = 0.22;
-      group.add(top);
-      const base = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.08, 1.08), material(0x253a4c, 0.8));
-      base.position.y = -0.25;
+
+      const base = new THREE.Mesh(new THREE.BoxGeometry(node.kind === "pc" ? 1.12 : 2.02, 0.08, 1.2), material(0x253a4c, 0.8));
+      base.position.y = node.kind === "pc" ? -0.29 : -0.31;
       group.add(base);
       const halo = new THREE.Mesh(
         new THREE.RingGeometry(0.8, 0.86, 48),
