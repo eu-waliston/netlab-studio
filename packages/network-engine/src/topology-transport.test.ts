@@ -121,6 +121,7 @@ describe("NetworkTopology UDP transport bridge", () => {
     });
     const deliveredRequest = topology.forwardIpv4Packet("http-r1", "G0/0.10", request);
     expect(deliveredRequest.transport).toMatchObject({ delivered: true, protocol: "tcp" });
+    expect(deliveredRequest.deliveredTo).toEqual([server.id, client.id]);
 
     const responsePacket = services.takeHttpResponsePacket("192.168.10.11", 51001, 101);
     expect(responsePacket).toBeDefined();
