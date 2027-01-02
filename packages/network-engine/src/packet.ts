@@ -10,6 +10,8 @@ export interface IcmpMessage {
   code?: number;
   /** Next-hop MTU carried by ICMP Destination Unreachable, code 4. */
   nextHopMtu?: number;
+  /** First 28 bytes (IPv4 header plus the first 8 transport bytes) of the packet that caused this error. */
+  quotedPacket?: Uint8Array;
   data?: string;
 }
 
@@ -143,6 +145,14 @@ function validateIcmpMessage(message: IcmpMessage): void {
       throw new Error("Next-hop MTU is only valid for ICMP destination-unreachable code 4");
     }
   }
+  if (message.quotedPacket !== undefined) {
+    if (message.type !== "destination-unreachable" && message.type !== "time-exceeded") {
+      throw new Error("Only ICMP errors can contain a quoted IPv4 packet");
+    }
+    if (!isValidIcmpQuotedPacket(message.quotedPacket)) {
+      throw new Error("ICMP quoted packet must contain a valid IPv4 header and 8 transport bytes");
+    }
+  }
   if (message.data !== undefined && typeof message.data !== "string") throw new Error("ICMP data must be a string");
 }
 
@@ -157,6 +167,18 @@ function assertIntegerRange(value: number, min: number, max: number, label: stri
   }
 }
 
+/** Checks the fixed-size quote used by the simulator: a 20-byte IPv4 header and 8 transport bytes. */
+export function isValidIcmpQuotedPacket(bytes: Uint8Array): boolean {
+  if (!(bytes instanceof Uint8Array) || bytes.length !== 28) return false;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (view.getUint8(0) !== 0x45 || view.getUint16(2, false) < 28) return false;
+  return [1, 6, 17].includes(view.getUint8(9));
+}
+
 function clonePayload<T extends IcmpMessage | TcpSegment | UdpDatagram>(payload: T): T {
-  return { ...payload, ...("flags" in payload ? { flags: [...payload.flags] } : {}) } as T;
+  return {
+    ...payload,
+    ...("flags" in payload ? { flags: [...payload.flags] } : {}),
+    ...("quotedPacket" in payload && payload.quotedPacket ? { quotedPacket: payload.quotedPacket.slice() } : {}),
+  } as T;
 }
