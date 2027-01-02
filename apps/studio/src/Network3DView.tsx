@@ -118,7 +118,8 @@ export function Network3DView({ nodes, links, selectedId, onSelect, onPositionCh
     }));
     const plinthMeshes = new Map<string, THREE.Mesh>();
     layout.forEach(({ node, x, z }, index) => {
-      const y = node.kind === "server" ? 1.55 : node.kind === "switch" ? 1.15 : node.kind === "router" ? 1.25 : 0.65;
+      // Place each chassis so its lower support touches the pedestal top (Y = 0.09).
+      const y = node.kind === "switch" ? 0.36 : node.kind === "router" ? 0.38 : node.kind === "server" ? 0.43 : 0.43;
       const position = new THREE.Vector3(THREE.MathUtils.clamp(x, -8.2, 8.2), y, THREE.MathUtils.clamp(z, -5.2, 5.2));
       positions.set(node.id, position);
       const group = new THREE.Group();
@@ -239,7 +240,8 @@ export function Network3DView({ nodes, links, selectedId, onSelect, onPositionCh
       world.add(group);
 
       // Compact floor plinths anchor each device in the room.
-      const plinth = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.12, 1.3), material(0x142638, 0.72));
+      const plinthSize = node.kind === "pc" ? [1.28, 0.12, 1.02] : node.kind === "router" ? [1.86, 0.12, 1.18] : node.kind === "server" ? [2.12, 0.12, 1.3] : [2.05, 0.12, 1.3];
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(plinthSize[0], plinthSize[1], plinthSize[2]), material(0x142638, 0.72));
       plinth.position.set(x, 0.03, z);
       plinth.castShadow = true;
       plinth.receiveShadow = true;
