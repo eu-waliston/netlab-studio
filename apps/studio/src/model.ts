@@ -69,7 +69,7 @@ export function compileTopology(document: TopologyDocument): NetworkTopology {
       device.configureIpv4({
         ipAddress: node.ip ?? `192.168.10.${index + 10}`,
         subnetMask: node.subnetMask ?? "255.255.255.0",
-        ...(node.defaultGateway ? { defaultGateway: node.defaultGateway } : {}),
+        defaultGateway: node.defaultGateway ?? "192.168.10.1",
         ...(node.dnsServer ? { dnsServer: node.dnsServer } : {})
       });
       topology.addDevice(device);
@@ -92,8 +92,12 @@ export function compileTopology(document: TopologyDocument): NetworkTopology {
     if (sourceSwitch && targetSwitch) {
       const firstPort = nextPort(link.source);
       const secondPort = nextPort(link.target);
-      sourceSwitch.configureTrunkPort(firstPort, [1]);
-      targetSwitch.configureTrunkPort(secondPort, [1]);
+      const firstVlans = document.nodes.find((node) => node.id === link.source)?.vlans ?? [1];
+      const secondVlans = document.nodes.find((node) => node.id === link.target)?.vlans ?? [1];
+      const sharedVlans = firstVlans.filter((vlanId) => secondVlans.includes(vlanId));
+      if (sharedVlans.length === 0) throw new Error("Switch trunks must share at least one configured VLAN");
+      sourceSwitch.configureTrunkPort(firstPort, sharedVlans);
+      targetSwitch.configureTrunkPort(secondPort, sharedVlans);
       topology.connectSwitches(link.source, firstPort, link.target, secondPort, link.id);
       return;
     }
@@ -107,7 +111,9 @@ export function compileTopology(document: TopologyDocument): NetworkTopology {
     }
     const port = nextPort(switchId!);
     if (endpointRouter) {
-      switchDevice.configureTrunkPort(port, [1]);
+      const routerNode = document.nodes.find((node) => node.id === endpointId);
+      if (routerNode?.vlanId === undefined) switchDevice.configureTrunkPort(port, [1, ...(document.nodes.find((node) => node.id === switchId)?.vlans ?? [])]);
+      else switchDevice.configureAccessPort(port, routerNode.vlanId);
       const ifaceName = "GigabitEthernet0/0";
       topology.connectRouter(endpointId, switchId!, port, ifaceName);
     } else if (endpointHost) {
