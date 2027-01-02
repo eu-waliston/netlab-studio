@@ -58,6 +58,37 @@ describe("topology editor engine bridge", () => {
     expect(() => compileTopology(configured)).not.toThrow();
   });
 
+  it("rejects duplicate device ids and invalid VLAN ids", () => {
+    const duplicate: TopologyDocument = {
+      version: 1, name: "Duplicate devices",
+      nodes: [
+        { id: "sw", kind: "switch", name: "SW-A", x: 0, y: 0 },
+        { id: "sw", kind: "switch", name: "SW-B", x: 100, y: 0 }
+      ],
+      links: []
+    };
+    expect(() => compileTopology(duplicate)).toThrow("Duplicate device id: sw");
+
+    const invalidVlan: TopologyDocument = {
+      version: 1, name: "Invalid VLAN",
+      nodes: [{ id: "sw", kind: "switch", name: "SW", x: 0, y: 0, vlans: [10, 4095] }],
+      links: []
+    };
+    expect(() => compileTopology(invalidVlan)).toThrow("invalid VLAN id");
+  });
+
+  it("rejects duplicate link ids, missing endpoints and self-links", () => {
+    const invalid: TopologyDocument = {
+      version: 1, name: "Invalid links",
+      nodes: [{ id: "sw", kind: "switch", name: "SW", x: 0, y: 0 }],
+      links: [
+        { id: "same", source: "sw", target: "sw" },
+        { id: "same", source: "sw", target: "missing" }
+      ]
+    };
+    expect(() => compileTopology(invalid)).toThrow("invalid link");
+  });
+
   it("accepts an empty canvas before devices are added", () => {
     const empty: TopologyDocument = {
       version: 1, name: "Duplicate",
