@@ -16,7 +16,7 @@ export function calculateIpv4HeaderChecksum(packet: Ipv4Packet): number {
   view.setUint8(1, 0);
   view.setUint16(2, 20 + transportLength(packet), false);
   view.setUint16(4, packet.identification, false);
-  view.setUint16(6, 0, false);
+  view.setUint16(6, packet.dontFragment ? 0x4000 : 0, false);
   view.setUint8(8, packet.ttl);
   view.setUint8(9, protocolNumbers[packet.protocol]);
   view.setUint16(10, 0, false);
@@ -105,8 +105,13 @@ function serializeTransport(packet: Ipv4Packet): Uint8Array {
   view.setUint8(0, types[icmp.type]);
   view.setUint8(1, icmp.code ?? 0);
   view.setUint16(2, 0, false);
-  view.setUint16(4, icmp.identifier ?? 0, false);
-  view.setUint16(6, icmp.sequence ?? 0, false);
+  if (icmp.type === "destination-unreachable" && icmp.code === 4) {
+    view.setUint16(4, 0, false);
+    view.setUint16(6, icmp.nextHopMtu ?? 0, false);
+  } else {
+    view.setUint16(4, icmp.identifier ?? 0, false);
+    view.setUint16(6, icmp.sequence ?? 0, false);
+  }
   bytes.set(data, 8);
   return bytes;
 }

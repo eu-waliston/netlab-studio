@@ -29,7 +29,7 @@ export function serializeIpv4Packet(packet: Ipv4Packet): Uint8Array {
   view.setUint8(1, 0);
   view.setUint16(2, totalLength, false);
   view.setUint16(4, packet.identification, false);
-  view.setUint16(6, 0, false);
+  view.setUint16(6, packet.dontFragment ? 0x4000 : 0, false);
   view.setUint8(8, packet.ttl);
   view.setUint8(9, protocolNumbers[packet.protocol]);
   view.setUint16(10, checksums.ipv4Header, false);
@@ -56,6 +56,8 @@ export function validateSerializedIpv4Packet(bytes: Uint8Array): boolean {
     if (headerLength !== 20 || bytes.length < headerLength) return false;
     const totalLength = view.getUint16(2, false);
     if (totalLength !== bytes.length || totalLength < headerLength + 8) return false;
+    const flagsAndOffset = view.getUint16(6, false);
+    if ((flagsAndOffset & 0x8000) !== 0 || (flagsAndOffset & 0x3fff) !== 0) return false;
     const protocol = protocolNames[view.getUint8(9)];
     if (!protocol) return false;
     const packet = deserializeSupportedPacket(bytes, headerLength, protocol);
@@ -110,8 +112,13 @@ function serializeTransport(packet: Ipv4Packet): Uint8Array {
   };
   view.setUint8(0, types[payload.type]);
   view.setUint8(1, payload.code ?? 0);
-  view.setUint16(4, payload.identifier ?? 0, false);
-  view.setUint16(6, payload.sequence ?? 0, false);
+  if (payload.type === "destination-unreachable" && payload.code === 4) {
+    view.setUint16(4, 0, false);
+    view.setUint16(6, payload.nextHopMtu ?? 0, false);
+  } else {
+    view.setUint16(4, payload.identifier ?? 0, false);
+    view.setUint16(6, payload.sequence ?? 0, false);
+  }
   bytes.set(data, 8);
   return bytes;
 }
@@ -145,13 +152,21 @@ function deserializeSupportedPacket(bytes: Uint8Array, headerLength: number, pro
     };
     const type = typeNames[view.getUint8(offset)];
     if (!type) throw new Error("Unsupported ICMP type");
-    payload = {
-      type, code: view.getUint8(offset + 1),
-      identifier: view.getUint16(offset + 4, false), sequence: view.getUint16(offset + 6, false),
-      data: decoder.decode(bytes.subarray(offset + 8)),
-    };
+    const code = view.getUint8(offset + 1);
+    const data = decoder.decode(bytes.subarray(offset + 8));
+    payload = type === "destination-unreachable" && code === 4
+      ? { type, code, nextHopMtu: view.getUint16(offset + 6, false), data }
+      : {
+          type, code,
+          identifier: view.getUint16(offset + 4, false), sequence: view.getUint16(offset + 6, false),
+          data,
+        };
   }
-  return createIpv4Packet({ sourceIp, destinationIp, ttl, identification, protocol, payload });
+  const dontFragment = (view.getUint16(6, false) & 0x4000) !== 0;
+  return createIpv4Packet({
+    sourceIp, destinationIp, ttl, identification, protocol, payload,
+    ...(dontFragment ? { dontFragment: true } : {}),
+  });
 }
 
 function internetChecksum(bytes: Uint8Array): number {

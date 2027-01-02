@@ -8,6 +8,8 @@ export interface IcmpMessage {
   identifier?: number;
   sequence?: number;
   code?: number;
+  /** Next-hop MTU carried by ICMP Destination Unreachable, code 4. */
+  nextHopMtu?: number;
   data?: string;
 }
 
@@ -33,6 +35,8 @@ export interface Ipv4Packet {
   destinationIp: string;
   ttl: number;
   identification: number;
+  /** IPv4 Don't Fragment flag. Omitted/false allows router fragmentation. */
+  dontFragment?: boolean;
   protocol: IpProtocol;
   payload: IcmpMessage | TcpSegment | UdpDatagram;
 }
@@ -44,6 +48,9 @@ export function createIpv4Packet(config: Ipv4PacketConfig): Ipv4Packet {
   ipv4ToNumber(config.destinationIp);
   assertIntegerRange(config.ttl, 1, 255, "IPv4 TTL");
   assertIntegerRange(config.identification, 0, 65535, "IPv4 identification");
+  if (config.dontFragment !== undefined && typeof config.dontFragment !== "boolean") {
+    throw new TypeError("IPv4 Don't Fragment flag must be a boolean");
+  }
 
   if (config.protocol === "tcp") validateTcpSegment(config.payload as TcpSegment);
   else if (config.protocol === "udp") validateUdpDatagram(config.payload as UdpDatagram);
@@ -55,6 +62,7 @@ export function createIpv4Packet(config: Ipv4PacketConfig): Ipv4Packet {
     destinationIp: config.destinationIp,
     ttl: config.ttl,
     identification: config.identification,
+    ...(config.dontFragment ? { dontFragment: true } : {}),
     protocol: config.protocol,
     payload: clonePayload(config.payload),
   };
@@ -128,6 +136,12 @@ function validateIcmpMessage(message: IcmpMessage): void {
   }
   for (const value of [message.identifier, message.sequence, message.code]) {
     if (value !== undefined) assertIntegerRange(value, 0, 65535, "ICMP field");
+  }
+  if (message.nextHopMtu !== undefined) {
+    assertIntegerRange(message.nextHopMtu, 0, 65535, "ICMP next-hop MTU");
+    if (message.type !== "destination-unreachable" || message.code !== 4) {
+      throw new Error("Next-hop MTU is only valid for ICMP destination-unreachable code 4");
+    }
   }
   if (message.data !== undefined && typeof message.data !== "string") throw new Error("ICMP data must be a string");
 }
