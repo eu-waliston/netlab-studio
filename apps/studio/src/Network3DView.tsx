@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import type { StudioLink, StudioNode } from "./model";
+import type { Ipv4TraceEvent } from "@trama/network-engine";
 
 interface Network3DViewProps {
   nodes: StudioNode[];
@@ -8,6 +9,7 @@ interface Network3DViewProps {
   selectedId: string | null;
   onSelect: (id: string) => void;
   onPositionChange: (id: string, x: number, y: number) => void;
+  traceEvents: Ipv4TraceEvent[];
 }
 
 const COLORS = {
@@ -17,7 +19,7 @@ const COLORS = {
   router: 0xa78bfa,
 };
 
-export function Network3DView({ nodes, links, selectedId, onSelect, onPositionChange }: Network3DViewProps) {
+export function Network3DView({ nodes, links, selectedId, onSelect, onPositionChange, traceEvents }: Network3DViewProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const selectRef = useRef(onSelect);
   const selectedRef = useRef(selectedId);
@@ -321,17 +323,7 @@ export function Network3DView({ nodes, links, selectedId, onSelect, onPositionCh
       const cable = new THREE.Mesh(new THREE.TubeGeometry(curve, 28, 0.035, 7, false), cableMaterial);
       cable.castShadow = true;
       world.add(cable);
-      // A moving packet marker makes the physical path and direction legible in the 3D scene.
-      // This is a topology-path visualization, not a claim that a real packet was emitted by the engine.
-      if (operational) {
-        const packet = new THREE.Mesh(
-          new THREE.SphereGeometry(0.075, 10, 8),
-          new THREE.MeshBasicMaterial({ color: 0xc7fff8 }),
-        );
-        packet.userData.linkId = link.id;
-        world.add(packet);
-        packetRunners.push({ mesh: packet, curve, phase: (linkIndex * 0.23) % 1, speed: 0.16 + (linkIndex % 3) * 0.025 });
-      }
+
       const hopCanvas = window.document.createElement("canvas");
       hopCanvas.width = 512;
       hopCanvas.height = 96;
@@ -355,6 +347,27 @@ export function Network3DView({ nodes, links, selectedId, onSelect, onPositionCh
         world.add(connector);
       }
     });
+
+    const tracedNodeIds = traceEvents.flatMap((event) => {
+      if (event.type === "packet-start") return [event.sourceDeviceId];
+      if (event.type === "router-hop") return [event.routerId];
+      if (event.type === "packet-delivered") return [event.destinationDeviceId];
+      if (event.type === "packet-dropped" && event.deviceId) return [event.deviceId];
+      return [];
+    }).filter((id, index, all) => all.indexOf(id) === index);
+    for (let index = 0; index < tracedNodeIds.length - 1; index += 1) {
+      const from = positions.get(tracedNodeIds[index]);
+      const to = positions.get(tracedNodeIds[index + 1]);
+      if (!from || !to) continue;
+      const curve = new THREE.CatmullRomCurve3([
+        from.clone().add(new THREE.Vector3(0, 0.62, 0)),
+        from.clone().lerp(to, 0.5).add(new THREE.Vector3(0, 1.1, 0)),
+        to.clone().add(new THREE.Vector3(0, 0.62, 0)),
+      ]);
+      const packet = new THREE.Mesh(new THREE.SphereGeometry(0.105, 14, 10), new THREE.MeshBasicMaterial({ color: 0xf8ff9a }));
+      packetRunners.push({ mesh: packet, curve, phase: 0, speed: 0.75 });
+      world.add(packet);
+    }
 
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
@@ -539,10 +552,10 @@ export function Network3DView({ nodes, links, selectedId, onSelect, onPositionCh
       renderer.dispose();
       if (renderer.domElement.parentElement === host) host.removeChild(renderer.domElement);
     };
-  }, [nodes, links]);
+  }, [nodes, links, traceEvents]);
 
   return <div className="network-3d-view" ref={hostRef} aria-label="Ambiente tridimensional da topologia de rede">
     <div className="scene-caption"><span>TRAMA · NETWORK LAB 3D</span><span>CLIQUE PARA INSPECIONAR · ARRASTE PARA MOVER · ARRASTE O FUNDO PARA ORBITAR · SCROLL PARA ZOOM</span></div>
-    <div className="scene-legend"><i className="legend-cable"/> Link operacional <span>·</span> <i className="legend-rack"/> Rack <span>·</span> <i className="legend-cable" style={{background:"#ff5368"}}/> Interface indisponível <span>·</span> Pacotes animados = percurso topológico demonstrativo</div>
+    <div className="scene-legend"><i className="legend-cable"/> Link operacional <span>·</span> <i className="legend-rack"/> Rack <span>·</span> <i className="legend-cable" style={{background:"#ff5368"}}/> Interface indisponível <span>·</span> Pacotes = eventos reais IPv4 do motor</div>
   </div>;
 }
