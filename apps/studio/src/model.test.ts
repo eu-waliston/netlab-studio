@@ -111,6 +111,7 @@ describe("topology editor engine bridge", () => {
           x: 0,
           y: 0,
           switchHostname: "CORE-SW",
+          switchVlans: [{ id: 10, name: "USERS" }, { id: 20, name: "SERVERS" }],
           vlans: [10, 20],
           switchPorts: [
             { name: "GigabitEthernet0/1", mode: "access", accessVlan: 10, allowedVlans: [10], adminStatus: "down" },
@@ -123,6 +124,7 @@ describe("topology editor engine bridge", () => {
     const topology = compileTopology(configured);
     const snapshot = topology.getSwitches()[0]!.snapshot();
     expect(snapshot.hostname).toBe("CORE-SW");
+    expect(snapshot.vlans.find((vlan) => vlan.id === 10)?.name).toBe("USERS");
     expect(snapshot.ports.find((port) => port.name === "GigabitEthernet0/1")).toMatchObject({
       mode: "access", accessVlan: 10, adminStatus: "down"
     });
