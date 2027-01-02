@@ -20,6 +20,7 @@ export class RouterCli {
     const command = input.trim();
     if (!command) return this.result("");
     const lower = command.toLowerCase();
+    if (lower === "help" || lower === "?") return this.result(this.help());
     if (lower === "enable" && this.mode === "user") { this.mode = "privileged"; return this.result(""); }
     if (lower === "disable" && this.mode === "privileged") { this.mode = "user"; return this.result(""); }
     if (/^(configure terminal|conf t)$/i.test(command) && this.mode === "privileged") {
@@ -36,7 +37,18 @@ export class RouterCli {
     if (this.mode === "global-config") return this.configure(command);
     if (this.mode === "interface-config") return this.configureInterface(command);
     if (this.mode === "acl-config") return this.configureAcl(command);
-    return this.result("% Invalid input. Enter enable to access privileged EXEC mode.");
+    return this.result(this.mode === "user" ? "% Invalid input. Enter enable to access privileged EXEC mode." : "% Invalid input. Type help or ? to see commands available in this mode.");
+  }
+
+  private help(): string {
+    const commands: Record<RouterCliMode, string[]> = {
+      user: ["enable", "help / ?"],
+      privileged: ["disable", "configure terminal", "show ip interface brief", "show ip route", "show access-lists", "show ip nat translations", "show running-config", "help / ?"],
+      "global-config": ["interface <name>", "ip route <network> <mask> <next-hop> <interface>", "ip access-list extended <name>", "ip nat static <inside> <global>", "end / exit", "help / ?"],
+      "interface-config": ["ip address <ip> <mask>", "shutdown / no shutdown", "ip nat inside|outside", "ip access-group <name> in|out", "exit / end", "help / ?"],
+      "acl-config": ["permit|deny ip|icmp|tcp|udp [source mask]", "exit / end", "help / ?"],
+    };
+    return ["Available commands:", ...commands[this.mode].map((item) => "  " + item)].join("\n");
   }
 
   private configure(command: string): RouterCliResult {
