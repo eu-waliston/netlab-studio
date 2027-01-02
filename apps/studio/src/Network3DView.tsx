@@ -7,6 +7,7 @@ interface Network3DViewProps {
   links: StudioLink[];
   selectedId: string | null;
   onSelect: (id: string) => void;
+  onPositionChange: (id: string, x: number, y: number) => void;
 }
 
 const COLORS = {
@@ -16,12 +17,14 @@ const COLORS = {
   router: 0xa78bfa,
 };
 
-export function Network3DView({ nodes, links, selectedId, onSelect }: Network3DViewProps) {
+export function Network3DView({ nodes, links, selectedId, onSelect, onPositionChange }: Network3DViewProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const selectRef = useRef(onSelect);
   const selectedRef = useRef(selectedId);
+  const positionChangeRef = useRef(onPositionChange);
   useEffect(() => { selectRef.current = onSelect; }, [onSelect]);
   useEffect(() => { selectedRef.current = selectedId; }, [selectedId]);
+  useEffect(() => { positionChangeRef.current = onPositionChange; }, [onPositionChange]);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -107,44 +110,13 @@ export function Network3DView({ nodes, links, selectedId, onSelect }: Network3DV
     }
 
     const positions = new Map<string, THREE.Vector3>();
-    // Start from the editor coordinates, then relax close pairs so the physical
-    // scene remains recognizable without stacking devices on top of one another.
-    const minX = Math.min(...nodes.map((node) => node.x), 0);
-    const maxX = Math.max(...nodes.map((node) => node.x), 800);
-    const minY = Math.min(...nodes.map((node) => node.y), 0);
-    const maxY = Math.max(...nodes.map((node) => node.y), 500);
-    const spanX = Math.max(maxX - minX, 400);
-    const spanY = Math.max(maxY - minY, 300);
     const layout = nodes.map((node) => ({
       node,
-      x: ((node.x - minX) / spanX - 0.5) * 14,
-      z: ((node.y - minY) / spanY - 0.5) * 8,
+      // Fixed reversible mapping keeps the 3D floor position and 2D canvas coordinates in sync.
+      x: THREE.MathUtils.clamp(node.x / 50 - 8, -8.2, 8.2),
+      z: THREE.MathUtils.clamp(node.y / 50 - 5, -5.2, 5.2),
     }));
-    for (let pass = 0; pass < 42; pass += 1) {
-      for (let a = 0; a < layout.length; a += 1) {
-        for (let b = a + 1; b < layout.length; b += 1) {
-          const left = layout[a];
-          const right = layout[b];
-          let dx = right.x - left.x;
-          let dz = right.z - left.z;
-          let distance = Math.hypot(dx, dz);
-          const minimum = 2.65;
-          if (distance >= minimum) continue;
-          if (distance < 0.001) {
-            dx = (a % 2 ? 1 : -1) * 0.01;
-            dz = (b % 2 ? 1 : -1) * 0.01;
-            distance = Math.hypot(dx, dz);
-          }
-          const push = (minimum - distance) * 0.24;
-          const ux = dx / distance;
-          const uz = dz / distance;
-          left.x -= ux * push;
-          left.z -= uz * push;
-          right.x += ux * push;
-          right.z += uz * push;
-        }
-      }
-    }
+    const plinthMeshes = new Map<string, THREE.Mesh>();
     layout.forEach(({ node, x, z }, index) => {
       const y = node.kind === "server" ? 1.55 : node.kind === "switch" ? 1.15 : node.kind === "router" ? 1.25 : 0.65;
       const position = new THREE.Vector3(THREE.MathUtils.clamp(x, -8.2, 8.2), y, THREE.MathUtils.clamp(z, -5.2, 5.2));
@@ -192,6 +164,7 @@ export function Network3DView({ nodes, links, selectedId, onSelect }: Network3DV
       plinth.castShadow = true;
       plinth.receiveShadow = true;
       world.add(plinth);
+      plinthMeshes.set(node.id, plinth);
 
       const labelCanvas = window.document.createElement("canvas");
       labelCanvas.width = 512; labelCanvas.height = 128;
@@ -249,8 +222,27 @@ export function Network3DView({ nodes, links, selectedId, onSelect }: Network3DV
     const pointer = new THREE.Vector2();
     let orbiting = false;
     let moved = false;
+    let draggingId: string | null = null;
+    let dragOffset = new THREE.Vector3();
     let previousX = 0;
     let previousY = 0;
+    const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.03);
+    const floorHit = new THREE.Vector3();
+    const setPointerRay = (event: PointerEvent) => {
+      const bounds = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((event.clientX - bounds.left) / bounds.width) * 2 - 1;
+      pointer.y = -((event.clientY - bounds.top) / bounds.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+    };
+    const findDevice = () => {
+      const hits = raycaster.intersectObjects([...deviceMeshes.values()], true);
+      for (const hit of hits) {
+        let current: THREE.Object3D | null = hit.object;
+        while (current && !current.userData.deviceId) current = current.parent;
+        if (current?.userData.deviceId) return current;
+      }
+      return null;
+    };
     let theta = Math.atan2(camera.position.x, camera.position.z);
     let phi = Math.acos(camera.position.y / camera.position.length());
     let radius = camera.position.length();
@@ -267,10 +259,48 @@ export function Network3DView({ nodes, links, selectedId, onSelect }: Network3DV
     };
     updateCamera();
     const onPointerDown = (event: PointerEvent) => {
-      orbiting = true; moved = false; previousX = event.clientX; previousY = event.clientY;
+      setPointerRay(event);
+      const device = findDevice();
+      moved = false;
+      previousX = event.clientX;
+      previousY = event.clientY;
+      if (device?.userData.deviceId) {
+        draggingId = device.userData.deviceId as string;
+        selectRef.current(draggingId);
+        raycaster.setFromCamera(pointer, camera);
+        const currentPosition = device.position.clone();
+        if (raycaster.ray.intersectPlane(floorPlane, floorHit)) {
+          dragOffset.set(currentPosition.x - floorHit.x, 0, currentPosition.z - floorHit.z);
+        }
+        orbiting = false;
+      } else {
+        draggingId = null;
+        orbiting = true;
+      }
       renderer.domElement.setPointerCapture(event.pointerId);
     };
     const onPointerMove = (event: PointerEvent) => {
+      if (draggingId) {
+        const dx = event.clientX - previousX;
+        const dy = event.clientY - previousY;
+        if (Math.abs(dx) + Math.abs(dy) > 2) moved = true;
+        previousX = event.clientX;
+        previousY = event.clientY;
+        if (!moved) return;
+        setPointerRay(event);
+        if (raycaster.ray.intersectPlane(floorPlane, floorHit)) {
+          const group = deviceMeshes.get(draggingId);
+          const plinth = plinthMeshes.get(draggingId);
+          if (group) {
+            const x = THREE.MathUtils.clamp(floorHit.x + dragOffset.x, -8.2, 8.2);
+            const z = THREE.MathUtils.clamp(floorHit.z + dragOffset.z, -5.2, 5.2);
+            group.position.x = x;
+            group.position.z = z;
+            if (plinth) { plinth.position.x = x; plinth.position.z = z; }
+          }
+        }
+        return;
+      }
       if (!orbiting) return;
       const dx = event.clientX - previousX;
       const dy = event.clientY - previousY;
@@ -280,30 +310,27 @@ export function Network3DView({ nodes, links, selectedId, onSelect }: Network3DV
       previousX = event.clientX; previousY = event.clientY;
       updateCamera();
     };
-    const onPointerUp = (event: PointerEvent) => {
+    const finishPointer = (event: PointerEvent, cancelled = false) => {
       orbiting = false;
-      if (moved) return;
-      const bounds = renderer.domElement.getBoundingClientRect();
-      pointer.x = ((event.clientX - bounds.left) / bounds.width) * 2 - 1;
-      pointer.y = -((event.clientY - bounds.top) / bounds.height) * 2 + 1;
-      raycaster.setFromCamera(pointer, camera);
-      const hits = raycaster.intersectObjects([...deviceMeshes.values()], true);
-      const hit = hits.find((item) => {
-        let current: THREE.Object3D | null = item.object;
-        while (current && !current.userData.deviceId) current = current.parent;
-        return Boolean(current?.userData.deviceId);
-      });
-      if (hit) {
-        let current: THREE.Object3D | null = hit.object;
-        while (current && !current.userData.deviceId) current = current.parent;
-        if (current?.userData.deviceId) selectRef.current(current.userData.deviceId as string);
+      if (draggingId) {
+        const id = draggingId;
+        const group = deviceMeshes.get(id);
+        if (!cancelled && moved && group) {
+          const x = THREE.MathUtils.clamp((group.position.x + 8) * 50, 48, 752);
+          const y = THREE.MathUtils.clamp((group.position.z + 5) * 50, 48, 452);
+          positionChangeRef.current(id, x, y);
+        }
+        draggingId = null;
+        return;
       }
     };
+    const onPointerUp = (event: PointerEvent) => finishPointer(event);
+    const onPointerCancel = (event: PointerEvent) => finishPointer(event, true);
     const onWheel = (event: WheelEvent) => { radius += event.deltaY * 0.012; updateCamera(); };
     renderer.domElement.addEventListener("pointerdown", onPointerDown);
     renderer.domElement.addEventListener("pointermove", onPointerMove);
     renderer.domElement.addEventListener("pointerup", onPointerUp);
-    renderer.domElement.addEventListener("pointercancel", () => { orbiting = false; });
+    renderer.domElement.addEventListener("pointercancel", onPointerCancel);
     renderer.domElement.addEventListener("wheel", onWheel, { passive: true });
 
     const resize = () => {
@@ -340,6 +367,7 @@ export function Network3DView({ nodes, links, selectedId, onSelect }: Network3DV
       renderer.domElement.removeEventListener("pointerdown", onPointerDown);
       renderer.domElement.removeEventListener("pointermove", onPointerMove);
       renderer.domElement.removeEventListener("pointerup", onPointerUp);
+      renderer.domElement.removeEventListener("pointercancel", onPointerCancel);
       renderer.domElement.removeEventListener("wheel", onWheel);
       scene.traverse((object) => {
         if (object instanceof THREE.Mesh) object.geometry.dispose();
@@ -358,7 +386,7 @@ export function Network3DView({ nodes, links, selectedId, onSelect }: Network3DV
   }, [nodes, links]);
 
   return <div className="network-3d-view" ref={hostRef} aria-label="Ambiente tridimensional da topologia de rede">
-    <div className="scene-caption"><span>NETLAB · 3D ENVIRONMENT</span><span>ARRASTE PARA ORBITAR · SCROLL PARA ZOOM · CLIQUE PARA SELECIONAR</span></div>
+    <div className="scene-caption"><span>NETLAB · 3D ENVIRONMENT</span><span>ARRASTE EQUIPAMENTO PARA MOVER · ÁREA VAZIA PARA ORBITAR · SCROLL PARA ZOOM</span></div>
     <div className="scene-legend"><i className="legend-cable"/> Conexão física <span>·</span> <i className="legend-rack"/> Rack de infraestrutura</div>
   </div>;
 }
