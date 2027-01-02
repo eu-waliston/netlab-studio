@@ -1163,3 +1163,5 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 
 /* Connection and endpoint health states */
 .device-node.has-links .node-port{background:#4adeb4;box-shadow:0 0 8px #4adeb488}.device-node.isolated .node-port{background:#f2b65c;box-shadow:0 0 7px #f2b65c66}.device-node.isolated{border-style:dashed}.link-invalid{stroke:#fb7185!important;filter:drop-shadow(0 0 5px #fb718588)!important;animation:none!important}.link-valid{stroke:#55f2e5}
+
+.interface-state-up{color:#4adeb4!important}.interface-state-down{color:#fb7185!important}.interface-row b{overflow-wrap:anywhere}.peer-dot{flex-shrink:0}
