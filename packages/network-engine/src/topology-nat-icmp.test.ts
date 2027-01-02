@@ -166,6 +166,7 @@ describe("NetworkTopology ICMP NAT forwarding", () => {
   it("translates inbound echo requests through static NAT and translates the echo reply source", () => {
     const { topology, router, client, server } = createIcmpNatTopology({
       clientIp: "192.168.10.50",
+      serverIp: "203.0.113.60",
       staticMapping: {
         insideLocalIp: "192.168.10.50",
         insideGlobalIp: "203.0.113.50",
@@ -258,7 +259,7 @@ describe("NetworkTopology ICMP NAT forwarding", () => {
     expect(client.getReceivedFrames().some((frame) => {
       try {
         const packet = readSerializedIpv4Packet(frame.payload as Uint8Array);
-        return packet.protocol === "icmp" && packet.payload.type === "echo-reply";
+        return packet.protocol === "icmp" && "type" in packet.payload && packet.payload.type === "echo-reply";
       } catch {
         return false;
       }
@@ -266,7 +267,7 @@ describe("NetworkTopology ICMP NAT forwarding", () => {
     expect(server.getReceivedFrames().some((frame) => {
       try {
         const packet = readSerializedIpv4Packet(frame.payload as Uint8Array);
-        return packet.protocol === "icmp" && packet.payload.type === "echo-request";
+        return packet.protocol === "icmp" && "type" in packet.payload && packet.payload.type === "echo-request";
       } catch {
         return false;
       }
@@ -276,6 +277,7 @@ describe("NetworkTopology ICMP NAT forwarding", () => {
   it("applies inbound ACL policy to ICMP before attempting address translation", () => {
     const { topology, router, client } = createIcmpNatTopology({
       clientIp: "192.168.10.50",
+      serverIp: "203.0.113.60",
       staticMapping: {
         insideLocalIp: "192.168.10.50",
         insideGlobalIp: "203.0.113.50",
