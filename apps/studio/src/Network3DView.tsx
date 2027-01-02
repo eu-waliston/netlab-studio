@@ -78,7 +78,7 @@ export function Network3DView({ nodes, links, selectedId, onSelect }: Network3DV
     const rackDark = material(0x0d1927, 0.5);
     for (let rackIndex = 0; rackIndex < 2; rackIndex += 1) {
       const rack = new THREE.Group();
-      const rackX = rackIndex === 0 ? -7.2 : 7.2;
+      const rackX = rackIndex === 0 ? -11.5 : 11.5;
       for (const x of [-1.15, 1.15]) {
         const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 5.5, 0.12), rackMaterial);
         post.position.set(x, 2.75, 0);
@@ -313,7 +313,8 @@ export function Network3DView({ nodes, links, selectedId, onSelect }: Network3DV
         if (object instanceof THREE.Mesh || object instanceof THREE.Sprite) {
           const materials = Array.isArray(object.material) ? object.material : [object.material];
           materials.forEach((entry) => {
-            if ("map" in entry && entry.map) entry.map.dispose();
+            const texture = (entry as THREE.Material & { map?: THREE.Texture }).map;
+            texture?.dispose();
             entry.dispose();
           });
         }
