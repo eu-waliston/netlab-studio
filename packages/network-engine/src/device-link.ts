@@ -978,6 +978,8 @@ export class NetworkTopology {
     return { reachable: echoReplies === 1, destinationIp, reason: echoReplies ? "echo-reply" : "echo-timeout", arpResolved: true, echoReplies };
   }
   getDevices(): VirtualPc[] { return [...this.devices.values()]; }
+  getSwitches(): SwitchCore[] { return [...this.switches.values()]; }
+  getRouters(): RouterCore[] { return [...this.routers.values()]; }
   getLinks(): LinkSnapshot[] { return [...this.links.values()].map((link) => link.snapshot()); }
 
   private requireDevice(id: string): VirtualPc {
