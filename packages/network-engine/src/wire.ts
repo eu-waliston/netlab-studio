@@ -9,6 +9,7 @@ import {
   type TcpFlag,
   type TcpSegment,
   type UdpDatagram,
+  isValidIcmpQuotedPacket,
 } from "./packet.js";
 
 const protocolNumbers: Record<IpProtocol, number> = { icmp: 1, tcp: 6, udp: 17 };
@@ -105,7 +106,8 @@ function serializeTransport(packet: Ipv4Packet): Uint8Array {
   }
   const payload = packet.payload as IcmpMessage;
   const data = encoder.encode(payload.data ?? "");
-  const bytes = new Uint8Array(8 + data.length);
+  const quote = payload.quotedPacket ?? new Uint8Array();
+  const bytes = new Uint8Array(8 + quote.length + data.length);
   const view = new DataView(bytes.buffer);
   const types: Record<IcmpMessage["type"], number> = {
     "echo-reply": 0, "destination-unreachable": 3, "echo-request": 8, "time-exceeded": 11,
@@ -119,7 +121,8 @@ function serializeTransport(packet: Ipv4Packet): Uint8Array {
     view.setUint16(4, payload.identifier ?? 0, false);
     view.setUint16(6, payload.sequence ?? 0, false);
   }
-  bytes.set(data, 8);
+  bytes.set(quote, 8);
+  bytes.set(data, 8 + quote.length);
   return bytes;
 }
 
@@ -153,12 +156,17 @@ function deserializeSupportedPacket(bytes: Uint8Array, headerLength: number, pro
     const type = typeNames[view.getUint8(offset)];
     if (!type) throw new Error("Unsupported ICMP type");
     const code = view.getUint8(offset + 1);
-    const data = decoder.decode(bytes.subarray(offset + 8));
+    const body = bytes.subarray(offset + 8);
+    const hasQuote = (type === "destination-unreachable" || type === "time-exceeded")
+      && body.length >= 28 && isValidIcmpQuotedPacket(body.subarray(0, 28));
+    const quotedPacket = hasQuote ? body.slice(0, 28) : undefined;
+    const data = decoder.decode(hasQuote ? body.subarray(28) : body);
     payload = type === "destination-unreachable" && code === 4
-      ? { type, code, nextHopMtu: view.getUint16(offset + 6, false), data }
+      ? { type, code, nextHopMtu: view.getUint16(offset + 6, false), ...(quotedPacket ? { quotedPacket } : {}), data }
       : {
           type, code,
           identifier: view.getUint16(offset + 4, false), sequence: view.getUint16(offset + 6, false),
+          ...(quotedPacket ? { quotedPacket } : {}),
           data,
         };
   }
@@ -185,4 +193,109 @@ function writeIpv4(view: DataView, offset: number, address: string): void {
 
 function readIpv4(view: DataView, offset: number): string {
   return [0, 1, 2, 3].map((index) => view.getUint8(offset + index)).join(".");
+}
+
+
+export interface IcmpQuotedPacketFields {
+  protocol: "icmp" | "tcp" | "udp";
+  sourceIp: string;
+  destinationIp: string;
+  sourcePort?: number;
+  destinationPort?: number;
+  icmpType?: "echo-request" | "echo-reply";
+  icmpIdentifier?: number;
+}
+
+/** Reads the fixed-size original IPv4 packet quote carried by an ICMP error. */
+export function readIcmpQuotedPacket(quote: Uint8Array): IcmpQuotedPacketFields {
+  if (!isValidIcmpQuotedPacket(quote)) throw new Error("Invalid ICMP IPv4 quote");
+  const view = new DataView(quote.buffer, quote.byteOffset, quote.byteLength);
+  const sourceIp = readIpv4(view, 12);
+  const destinationIp = readIpv4(view, 16);
+  const protocolNumber = view.getUint8(9);
+  if (protocolNumber === 6 || protocolNumber === 17) {
+    return {
+      protocol: protocolNumber === 6 ? "tcp" : "udp",
+      sourceIp,
+      destinationIp,
+      sourcePort: view.getUint16(20, false),
+      destinationPort: view.getUint16(22, false),
+    };
+  }
+  const type = view.getUint8(20);
+  return {
+    protocol: "icmp",
+    sourceIp,
+    destinationIp,
+    ...(type === 8 ? { icmpType: "echo-request" as const } : type === 0 ? { icmpType: "echo-reply" as const } : {}),
+    ...([0, 8].includes(type) ? { icmpIdentifier: view.getUint16(24, false) } : {}),
+  };
+}
+
+/**
+ * Rewrites fields in an embedded IPv4 quote and repairs the checksums that are
+ * present in the quoted bytes. TCP's checksum is outside the mandatory 8-byte
+ * quote and therefore cannot be adjusted here.
+ */
+export function rewriteIcmpQuotedPacket(
+  quote: Uint8Array,
+  changes: {
+    sourceIp?: string;
+    destinationIp?: string;
+    sourcePort?: number;
+    destinationPort?: number;
+    icmpIdentifier?: number;
+  },
+): Uint8Array {
+  const original = readIcmpQuotedPacket(quote);
+  const bytes = quote.slice();
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const newSourceIp = changes.sourceIp ?? original.sourceIp;
+  const newDestinationIp = changes.destinationIp ?? original.destinationIp;
+  const newSourcePort = changes.sourcePort ?? original.sourcePort;
+  const newDestinationPort = changes.destinationPort ?? original.destinationPort;
+  const newIcmpIdentifier = changes.icmpIdentifier ?? original.icmpIdentifier;
+
+  const oldAddressWords = [...ipWords(original.sourceIp), ...ipWords(original.destinationIp)];
+  const newAddressWords = [...ipWords(newSourceIp), ...ipWords(newDestinationIp)];
+  if (original.protocol === "udp") {
+    const checksum = view.getUint16(26, false);
+    if (checksum !== 0) {
+      const oldWords = [...oldAddressWords, original.sourcePort!, original.destinationPort!];
+      const newWords = [...newAddressWords, newSourcePort!, newDestinationPort!];
+      view.setUint16(26, adjustChecksum(checksum, oldWords, newWords), false);
+    }
+    if (newSourcePort !== undefined) view.setUint16(20, newSourcePort, false);
+    if (newDestinationPort !== undefined) view.setUint16(22, newDestinationPort, false);
+  } else if (original.protocol === "tcp") {
+    if (newSourcePort !== undefined) view.setUint16(20, newSourcePort, false);
+    if (newDestinationPort !== undefined) view.setUint16(22, newDestinationPort, false);
+  } else if (original.icmpIdentifier !== undefined && newIcmpIdentifier !== undefined) {
+    const checksum = view.getUint16(22, false);
+    view.setUint16(22, adjustChecksum(checksum, [original.icmpIdentifier], [newIcmpIdentifier]), false);
+    view.setUint16(24, newIcmpIdentifier, false);
+  }
+
+  writeIpv4(view, 12, newSourceIp);
+  writeIpv4(view, 16, newDestinationIp);
+  view.setUint16(10, 0, false);
+  view.setUint16(10, internetChecksum(bytes.subarray(0, 20)), false);
+  return bytes;
+}
+
+function ipWords(address: string): number[] {
+  const octets = address.split(".").map(Number);
+  return [(octets[0]! << 8) | octets[1]!, (octets[2]! << 8) | octets[3]!];
+}
+
+function adjustChecksum(checksum: number, oldWords: number[], newWords: number[]): number {
+  let sum = (~checksum) & 0xffff;
+  for (let index = 0; index < oldWords.length; index += 1) {
+    sum += (~oldWords[index]!) & 0xffff;
+    sum = (sum & 0xffff) + (sum >>> 16);
+    sum += newWords[index]!;
+    sum = (sum & 0xffff) + (sum >>> 16);
+  }
+  while (sum >>> 16) sum = (sum & 0xffff) + (sum >>> 16);
+  return (~sum) & 0xffff;
 }
