@@ -8,6 +8,9 @@ export interface StudioNode {
   x: number;
   y: number;
   ip?: string;
+  subnetMask?: string;
+  defaultGateway?: string;
+  dnsServer?: string;
 }
 export interface StudioLink {
   id: string;
@@ -52,7 +55,7 @@ export function compileTopology(document: TopologyDocument): NetworkTopology {
       device.addInterface({
         name: "GigabitEthernet0/0",
         ipAddress: node.ip ?? `10.0.${index}.1`,
-        subnetMask: "255.255.255.0",
+        subnetMask: node.subnetMask ?? "255.255.255.0",
         macAddress: macFor(index, 1)
       });
       topology.addRouter(device);
@@ -61,8 +64,9 @@ export function compileTopology(document: TopologyDocument): NetworkTopology {
       const device = new VirtualPc(node.id, macFor(index, 2), node.ip ?? `192.168.10.${index + 10}`);
       device.configureIpv4({
         ipAddress: node.ip ?? `192.168.10.${index + 10}`,
-        subnetMask: "255.255.255.0",
-        defaultGateway: "192.168.10.1"
+        subnetMask: node.subnetMask ?? "255.255.255.0",
+        ...(node.defaultGateway ? { defaultGateway: node.defaultGateway } : {}),
+        ...(node.dnsServer ? { dnsServer: node.dnsServer } : {})
       });
       topology.addDevice(device);
       hosts.set(node.id, device);
