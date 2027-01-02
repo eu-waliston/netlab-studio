@@ -12,7 +12,7 @@ O workspace 3D usa Three.js e representa a mesma `TopologyDocument` do editor 2D
 
 ## Controles
 
-- Arrastar o mouse: orbitar a câmera.
+- Arrastar um equipamento: reposicioná-lo sobre o piso do laboratório; ao soltar, as coordenadas são gravadas no documento compartilhado e atualizadas no editor 2D.\n- Arrastar uma área vazia: orbitar a câmera.
 - Scroll: aproximar ou afastar.
 - Clicar em um equipamento: selecioná-lo e abrir suas propriedades no Inspector.
 - Alterações feitas no editor 2D ou no Inspector são refletidas na cena 3D porque ambas consomem o mesmo estado.
@@ -24,7 +24,7 @@ A cena é uma visualização 3D interativa para fins educacionais. Os chassis, r
 ## Implementação
 
 - Three.js com WebGLRenderer.
-- Câmera PerspectiveCamera com órbita e zoom controlados por ponteiro.
+- Câmera PerspectiveCamera com órbita e zoom controlados por ponteiro.\n- Raycasting e plano horizontal para arrastar equipamentos, com captura de ponteiro e distinção entre movimento de dispositivo e órbita.\n- Mapeamento reversível entre coordenadas do canvas 2D e posições no piso 3D.
 - Raycaster para selecionar dispositivos.
 - Geometria procedural para racks, chassis, indicadores e cabos.
 - Recursos WebGL e texturas liberados no cleanup do componente.
