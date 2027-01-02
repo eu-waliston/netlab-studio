@@ -165,8 +165,8 @@ export function App() {
             </button>)}
             {document.nodes.length === 0 && <div className="empty-state">Adicione dispositivos para começar sua topologia.</div>}
           </div>}
-        {terminalOpen && compiled.valid && compiled.topology && <TerminalPanel topology={compiled.topology} nodes={document.nodes.filter((node) => node.kind === "switch" || node.kind === "router")} />}
         </div>
+        {terminalOpen && compiled.valid && compiled.topology && <TerminalPanel topology={compiled.topology} nodes={document.nodes.filter((node) => node.kind === "switch" || node.kind === "router")} />}
         <footer className="statusbar"><span className={compiled.valid ? "status-ok" : "status-error"}>● {compiled.valid ? "ENGINE READY" : "ENGINE ERROR"}</span><span>{notice}</span><span>SNAP 24PX</span></footer>
       </section>
       <aside className="inspector">
