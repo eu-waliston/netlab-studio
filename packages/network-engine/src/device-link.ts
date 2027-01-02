@@ -2,6 +2,7 @@ import type { EthernetFrame, FrameForwardingResult, PortStatus } from "./types.j
 import { readEthernetFrame, serializeEthernetFrame, ETHERTYPE_ARP, ETHERTYPE_IPV4 } from "./ethernet-wire.js";
 import { readArpPacket, serializeArpPacket } from "./arp-wire.js";
 import { readSerializedIpv4Packet, serializeIpv4Packet } from "./wire.js";
+import { Ipv4ReassemblyBuffer, fragmentSerializedIpv4Datagram, isIpv4Fragment, type Ipv4ReassemblyStats } from "./fragmentation.js";
 import { SwitchCore } from "./switch-core.js";
 import { RouterCore } from "./router-core.js";
 import type { NatPacket, NatTranslation } from "./nat.js";
@@ -24,6 +25,7 @@ export interface NetworkInterface {
 export class VirtualPc {
   private readonly receivedFrames: EthernetFrame[] = [];
   private readonly arpCache = new Map<string, string>();
+  private readonly ipv4Reassembly = new Ipv4ReassemblyBuffer();
   readonly networkInterface: NetworkInterface;
 
   constructor(readonly id: string, macAddress: string, ipAddress?: string) {
@@ -59,10 +61,21 @@ export class VirtualPc {
     this.networkInterface.dnsServer = undefined;
   }
   receive(frame: EthernetFrame): void {
-    if (this.networkInterface.status === "up") this.receivedFrames.push({ ...frame });
+    if (this.networkInterface.status !== "up") return;
+    if (frame.payload instanceof Uint8Array && isIpv4Fragment(frame.payload)) {
+      const reassembled = this.ipv4Reassembly.push(frame.payload);
+      if (reassembled) this.receivedFrames.push({ ...frame, payload: reassembled });
+      return;
+    }
+    this.receivedFrames.push({ ...frame });
   }
   getReceivedFrames(): EthernetFrame[] { return this.receivedFrames.map((frame) => ({ ...frame })); }
-  clearReceivedFrames(): void { this.receivedFrames.length = 0; }
+  clearReceivedFrames(): void {
+    this.receivedFrames.length = 0;
+    this.ipv4Reassembly.clear();
+  }
+  advanceIpv4ReassemblyTime(ticks = 1): number { return this.ipv4Reassembly.advanceTime(ticks); }
+  getIpv4ReassemblyStats(): Ipv4ReassemblyStats { return this.ipv4Reassembly.getStats(); }
   cacheArp(ipAddress: string, macAddress: string): void {
     if (!isValidIpv4(ipAddress)) throw new Error("Invalid ARP IPv4 address");
     this.arpCache.set(ipAddress, normalizeMac(macAddress));
@@ -687,23 +700,48 @@ export class NetworkTopology {
       }
       lastEgressArpResolved = egressArpResolved;
 
-      // Re-encapsulate the decremented IPv4 datagram for this specific neighbor.
-      // The next router will receive a fresh Ethernet frame with this hop's MACs.
-      const egressWire = serializeEthernetFrame({
-        sourceMac: egressInterface.macAddress,
-        destinationMac: this.routerArpCache.get(routerArpKey)!,
-        vlanId: egressVlan,
-      }, ETHERTYPE_IPV4, serializeIpv4Packet(hopForwarding.forwardedPacket));
-      const decodedEgress = readEthernetFrame(egressWire);
-      const decodedPacket = readSerializedIpv4Packet(decodedEgress.payload);
-      const egressFrame = this.forwardFromSwitch(
-        egress.switchDevice,
-        egress.switchPortId,
-        { ...decodedEgress.frame, payload: decodedEgress.payload },
-      );
+      // Enforce the outgoing interface MTU at every L3 hop. Fragments are
+      // separate Ethernet frames; a downstream router reassembles before its
+      // next route lookup and may fragment again for its own egress MTU.
+      const serializedDatagram = serializeIpv4Packet(hopForwarding.forwardedPacket);
+      const egressFragments = fragmentSerializedIpv4Datagram(serializedDatagram, egressInterface.mtu);
+      const deliveredAtDestination = new Set<string>();
+      let reassembledAtNextRouter: Uint8Array | undefined;
+
+      for (const fragmentBytes of egressFragments) {
+        const egressWire = serializeEthernetFrame({
+          sourceMac: egressInterface.macAddress,
+          destinationMac: this.routerArpCache.get(routerArpKey)!,
+          vlanId: egressVlan,
+        }, ETHERTYPE_IPV4, fragmentBytes);
+        const decodedEgress = readEthernetFrame(egressWire);
+        const egressFrame = this.forwardFromSwitch(
+          egress.switchDevice,
+          egress.switchPortId,
+          { ...decodedEgress.frame, payload: decodedEgress.payload },
+        );
+
+        if (nextRouter) {
+          if (!egressFrame.egressPorts.has(targetPortKey)) {
+            return {
+              forwarding: { ...hopForwarding, forwarded: false, reason: "no-route", forwardedPacket: undefined },
+              deliveredTo: [],
+              arp: { ingressResolved: ingressArpResolved, egressResolved: egressArpResolved },
+            };
+          }
+          if (isIpv4Fragment(decodedEgress.payload)) {
+            reassembledAtNextRouter = nextRouter.router.reassembleIpv4Fragment(decodedEgress.payload)
+              ?? reassembledAtNextRouter;
+          } else {
+            reassembledAtNextRouter = decodedEgress.payload.slice();
+          }
+        } else if (egressFrame.deliveredTo.has(destination!.id)) {
+          deliveredAtDestination.add(destination!.id);
+        }
+      }
 
       if (nextRouter) {
-        if (!egressFrame.egressPorts.has(targetPortKey)) {
+        if (!reassembledAtNextRouter) {
           return {
             forwarding: { ...hopForwarding, forwarded: false, reason: "no-route", forwardedPacket: undefined },
             deliveredTo: [],
@@ -713,11 +751,11 @@ export class NetworkTopology {
         currentRouter = nextRouter.router;
         currentRouterId = nextRouter.router.id;
         currentIngressInterfaceName = nextRouter.interfaceName;
-        currentPacket = decodedPacket;
+        currentPacket = readSerializedIpv4Packet(reassembledAtNextRouter);
         continue;
       }
 
-      const deliveredTo = egressFrame.deliveredTo.has(destination!.id) ? [destination!.id] : [];
+      const deliveredTo = deliveredAtDestination.has(destination!.id) ? [destination!.id] : [];
       if (deliveredTo.length === 0) {
         return {
           forwarding: { ...hopForwarding, forwarded: false, reason: "no-route", forwardedPacket: undefined },
@@ -725,6 +763,7 @@ export class NetworkTopology {
           arp: { ingressResolved: ingressArpResolved, egressResolved: egressArpResolved },
         };
       }
+      const decodedPacket = readSerializedIpv4Packet(serializedDatagram);
       const transportHost = this.transportHosts.get(destination!.id);
       const transport = transportHost
         && (decodedPacket.protocol === "udp" || decodedPacket.protocol === "tcp")
