@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState, type PointerEvent } from "react";
 import { compileTopology, starterTopology, type DeviceKind, type StudioLink, type StudioNode, type TopologyDocument } from "./model";
+import { Network3DView } from "./Network3DView";
 
 const palette: Array<{ kind: DeviceKind; label: string; glyph: string }> = [
   { kind: "pc", label: "PC", glyph: "▣" },
@@ -125,13 +126,13 @@ export function App() {
           <div className="breadcrumb"><span>WORKSPACE</span><b>/</b> TOPOLOGIA</div>
           <div className="view-switch">
             <button className={view === "2d" ? "selected" : ""} onClick={() => setView("2d")}>▦ 2D</button>
-            <button className={view === "3d" ? "selected" : ""} onClick={() => setView("3d")}>◇ Perspectiva</button>
+            <button className={view === "3d" ? "selected" : ""} onClick={() => setView("3d")}>◇ 3D</button>
           </div>
           <button className={`connect-toggle ${connectMode ? "armed" : ""}`} onClick={() => { setConnectMode((value) => !value); setConnectFrom(null); }}>{connectMode ? "ESC · Cancelar conexão" : "+ Criar link"}</button>
         </div>
         <div className={`canvas-wrap ${view === "3d" ? "canvas-3d" : ""}`}>
-          <div className="canvas-hud"><span>GRID · 24 PX</span><span>{document.nodes.length} NÓS / {document.links.length} LINKS</span></div>
-          <div className="board" onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={pointerUp}>
+          <div className="canvas-hud"><span>{view === "3d" ? "SCENE · REAL-TIME 3D" : "GRID · 24 PX"}</span><span>{document.nodes.length} NÓS / {document.links.length} LINKS</span></div>
+          {view === "3d" ? <Network3DView nodes={document.nodes} links={document.links} selectedId={selectedId} onSelect={chooseNode} /> : <div className="board" onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={pointerUp}>
             <svg className="connections" width="100%" height="100%">
               <defs><linearGradient id="link-gradient"><stop stopColor="#20d9d2"/><stop offset="1" stopColor="#687bff"/></linearGradient></defs>
               {document.links.map((link) => {
@@ -155,7 +156,7 @@ export function App() {
               <i className="node-port port-left"/><i className="node-port port-right"/>
             </button>)}
             {document.nodes.length === 0 && <div className="empty-state">Adicione dispositivos para começar sua topologia.</div>}
-          </div>
+          </div>}
         </div>
         <footer className="statusbar"><span className={compiled.valid ? "status-ok" : "status-error"}>● {compiled.valid ? "ENGINE READY" : "ENGINE ERROR"}</span><span>{notice}</span><span>SNAP 24PX</span></footer>
       </section>
