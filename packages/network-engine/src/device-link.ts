@@ -380,7 +380,6 @@ export class NetworkTopology {
     const queue: Array<{ switchDevice: SwitchCore; forwarding: FrameForwardingResult }> = [{ switchDevice: sourceLink.switchDevice, forwarding: initial }];
     while (queue.length > 0) {
       const current = queue.shift()!;
-      onSwitch?.(current.switchDevice.id);
       for (const egress of current.forwarding.egress) {
         const portKey = `${current.switchDevice.id}:${egress.portId}`;
         const endpoint = this.portLinks.get(portKey);
@@ -432,6 +431,7 @@ export class NetworkTopology {
     ];
     while (queue.length > 0) {
       const current = queue.shift()!;
+      onSwitch?.(current.switchDevice.id);
       for (const egress of current.forwarding.egress) {
         const key = `${current.switchDevice.id}:${egress.portId}`;
         egressPorts.add(key);
