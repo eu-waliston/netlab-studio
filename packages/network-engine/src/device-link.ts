@@ -60,14 +60,16 @@ export class VirtualPc {
     this.networkInterface.defaultGateway = undefined;
     this.networkInterface.dnsServer = undefined;
   }
-  receive(frame: EthernetFrame): void {
-    if (this.networkInterface.status !== "up") return;
+  receive(frame: EthernetFrame): boolean {
+    if (this.networkInterface.status !== "up") return false;
     if (frame.payload instanceof Uint8Array && isIpv4Fragment(frame.payload)) {
       const reassembled = this.ipv4Reassembly.push(frame.payload);
-      if (reassembled) this.receivedFrames.push({ ...frame, payload: reassembled });
-      return;
+      if (!reassembled) return false;
+      this.receivedFrames.push({ ...frame, payload: reassembled });
+      return true;
     }
     this.receivedFrames.push({ ...frame });
+    return true;
   }
   getReceivedFrames(): EthernetFrame[] { return this.receivedFrames.map((frame) => ({ ...frame })); }
   clearReceivedFrames(): void {
@@ -406,8 +408,9 @@ export class NetworkTopology {
         egressPorts.add(key);
         const endpoint = this.portLinks.get(key);
         if (endpoint?.getStatus() === "up") {
-          endpoint.device.receive({ ...frame, vlanId: egress.vlanId });
-          deliveredTo.add(endpoint.device.id);
+          if (endpoint.device.receive({ ...frame, vlanId: egress.vlanId })) {
+            deliveredTo.add(endpoint.device.id);
+          }
           continue;
         }
         const routerPort = [...this.routerPorts.values()].find(

@@ -7,6 +7,7 @@ import {
   createIpv4Packet,
   readSerializedIpv4Packet,
 } from "./index.js";
+import type { UdpDatagram } from "./packet.js";
 
 function createTwoRouterTopology() {
   const topology = new NetworkTopology();
@@ -143,7 +144,7 @@ describe("MTU-aware multi-router IPv4 forwarding", () => {
       destinationIp: "192.168.20.20",
       ttl: 62,
       identification: 900,
-      payload: { payload: packet.payload.payload },
+      payload: { payload: (packet.payload as UdpDatagram).payload },
     });
     expect(r2.getIpv4ReassemblyStats()).toMatchObject({ pendingDatagrams: 0, bufferedBytes: 0 });
     expect(server.getIpv4ReassemblyStats()).toMatchObject({ pendingDatagrams: 0, bufferedBytes: 0 });
