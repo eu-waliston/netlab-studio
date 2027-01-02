@@ -35,3 +35,24 @@ TCP application dispatch and reverse-path response delivery are not included in 
 ## DNS UDP response path
 
 `NetworkServiceHost.takeDnsResponsePacket(sourceIp, sourcePort, identification)` converts a queued DNS lookup result into a structured UDP/IPv4 response packet (server port 53 to the client's original source port). The caller can pass that packet back through `NetworkTopology.forwardIpv4Packet` using the server-side router ingress interface. The response then traverses the routed Ethernet topology and is delivered to the original client host. This models the request and response paths explicitly; DNS response generation is not yet automatic.
+
+
+## Application response routing
+
+NetworkServiceHost now enqueues IPv4 response packets when DNS/UDP and HTTP/TCP listeners process a request. TransportCore.drainOutgoingPackets() exposes those packets to the topology runtime. After a successful service delivery, NetworkTopology.forwardIpv4Packet() drains the service host's response queue and forwards each response back through the connected router interface and Ethernet switching path.
+
+This removes the previous requirement to call takeDnsResponsePacket() or takeHttpResponsePacket() and manually invoke forwardIpv4Packet() for the normal topology-driven request/response flow. The packet-taking helpers remain available for compatibility and focused tests.
+
+Direct in-memory calls through NetworkServiceHost.queryDns() and requestHttp() clear their generated packet queue after dispatch so those convenience APIs do not leave stale replies for a later topology operation.
+
+## DHCP topology attachment
+
+NetworkTopology.attachDhcpServer() registers a DHCP server, and requestDhcpLease(deviceId, serverId) runs the existing deterministic lease allocation for a connected host. The existing DhcpServer implementation applies the lease configuration to the host. This is a topology-level DORA convenience integration, not a serialized DHCP broadcast exchange across Ethernet frames.
+
+## Studio configuration persistence
+
+Studio topology documents retain optional IPv4 mask, gateway, DNS, access VLAN and switch trunk VLAN configuration. Router nodes may also persist a routerInterfaces array; links can select a specific router interface with interfaceName. Existing v1 documents remain readable because these fields are optional.
+
+## Remaining transport limitations
+
+TCP application delivery still uses the deterministic TransportCore connection/listener abstraction. A full serialized TCP state machine with SYN/SYN-ACK/ACK, sequence validation, retransmission, FIN handling and bidirectional segment forwarding remains future work. Host-side multiple interfaces and complete visual synchronization of operational interface/port state are also not yet implemented.
