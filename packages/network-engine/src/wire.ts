@@ -134,7 +134,8 @@ function deserializeSupportedPacket(bytes: Uint8Array, headerLength: number, pro
   const identification = view.getUint16(4, false);
   const offset = headerLength;
   const dataStart = protocol === "tcp" ? offset + 20 : offset + 8;
-  const data = decoder.decode(bytes.subarray(dataStart));
+  // ICMP error bodies may start with a binary IPv4 quote, not UTF-8 text.
+  const data = protocol === "icmp" ? "" : decoder.decode(bytes.subarray(dataStart));
   let payload: Ipv4Packet["payload"];
   if (protocol === "tcp") {
     const flagsByte = view.getUint8(offset + 13);
