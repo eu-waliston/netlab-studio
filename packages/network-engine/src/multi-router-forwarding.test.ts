@@ -5,6 +5,7 @@ import {
   SwitchCore,
   VirtualPc,
   createIpv4Packet,
+  readArpPacket,
   readSerializedIpv4Packet,
 } from "./index.js";
 
@@ -190,6 +191,10 @@ describe("NetworkTopology multi-router IPv4 forwarding", () => {
     expect(result.forwarding).toMatchObject({ forwarded: false, reason: "no-route" });
     expect(result.forwarding.forwardedPacket).toBeUndefined();
     expect(result.deliveredTo).toEqual([]);
-    expect(client.getReceivedFrames()).toHaveLength(0);
+    expect(client.getReceivedFrames()).toHaveLength(1);
+    expect(readArpPacket(client.getReceivedFrames()[0]?.payload as Uint8Array)).toMatchObject({
+      operation: "reply",
+      senderIp: "192.168.10.1",
+    });
   });
 });
