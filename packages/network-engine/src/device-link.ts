@@ -327,7 +327,7 @@ export class NetworkTopology {
     link.setStatus(status);
   }
 
-  transmit(sourceDeviceId: string, destinationMac: string, payload = "", vlanId?: number): TransmissionResult {
+  transmit(sourceDeviceId: string, destinationMac: string, payload: unknown = "", vlanId?: number): TransmissionResult {
     const source = this.requireDevice(sourceDeviceId);
     const sourceLink = [...this.links.values()].find((candidate) => candidate.device.id === sourceDeviceId);
     if (!sourceLink || sourceLink.getStatus() !== "up" || source.networkInterface.status !== "up") throw new Error(`Device ${sourceDeviceId} is not connected`);
@@ -502,86 +502,256 @@ export class NetworkTopology {
       };
     }
 
-    const forwarding = forwardStructuredIpv4Packet(router, ingressInterfaceName, packet);
-    if (!forwarding.forwarded || !forwarding.forwardedPacket || !forwarding.egressInterface) {
-      if (!forwarding.icmpErrorPacket) return { forwarding, deliveredTo: [] };
-      const errorFrame = this.forwardFromSwitch(ingress.switchDevice, ingress.switchPortId, this.encodeDecodeEthernetFrame({ sourceMac: ingressInterface.macAddress, destinationMac: source.networkInterface.macAddress, vlanId: ingressVlan }, ETHERTYPE_IPV4, serializeIpv4Packet(forwarding.icmpErrorPacket)));
-      return {
-        forwarding,
-        deliveredTo: errorFrame.deliveredTo.has(source.id) ? [source.id] : [],
-      };
-    }
+    let currentRouter = router;
+    let currentRouterId = routerId;
+    let currentIngressInterfaceName = ingressInterfaceName;
+    let currentPacket = packet;
+    let lastForwarding: StructuredForwardingResult | undefined;
+    let lastEgressArpResolved = false;
+    const visitedRouters = new Set<string>();
+    const maxRouterHops = 16;
 
-    const egress = this.routerPorts.get(`${routerId}:${forwarding.egressInterface}`);
-    if (!egress || egress.status !== "up") {
-      throw new Error(`Router egress interface ${forwarding.egressInterface} is not connected and up`);
-    }
-    const egressInterface = router.getInterfaces().find((item) => item.name === forwarding.egressInterface);
-    if (!egressInterface || egressInterface.status !== "up") {
-      throw new Error(`Router egress interface ${forwarding.egressInterface} is down`);
-    }
-
-    const destination = [...this.devices.values()].find(
-      (device) => device.networkInterface.ipAddress === forwarding.forwardedPacket!.destinationIp,
-    );
-    const destinationLink = destination && [...this.links.values()].find(
-      (link) => link.device.id === destination.id && link.getStatus() === "up",
-    );
-    if (!destination || !destinationLink || destination.networkInterface.status !== "up") {
-      return {
-        forwarding: { ...forwarding, forwarded: false, reason: "no-route", forwardedPacket: undefined },
-        deliveredTo: [],
-      };
-    }
-    const egressVlan = egressInterface.vlanId ?? sourceVlan(destinationLink);
-    if (destinationLink.switchDevice.id !== egress.switchDevice.id && !this.hasSwitchPath(egress.switchDevice.id, destinationLink.switchDevice.id, egressVlan)) {
-      return {
-        forwarding: { ...forwarding, forwarded: false, reason: "no-route", forwardedPacket: undefined },
-        deliveredTo: [],
-      };
-    }
-
-    const routerArpKey = `${routerId}:${forwarding.egressInterface}:${forwarding.forwardedPacket.destinationIp}`;
-    let egressArpResolved = this.routerArpCache.get(routerArpKey) === destination.networkInterface.macAddress;
-    if (!egressArpResolved) {
-      const arpRequest = this.forwardFromSwitch(egress.switchDevice, egress.switchPortId, this.encodeDecodeEthernetFrame({
-        sourceMac: egressInterface.macAddress, destinationMac: "ff:ff:ff:ff:ff:ff", vlanId: egressVlan,
-      }, ETHERTYPE_ARP, serializeArpPacket({ operation: "request", senderMac: egressInterface.macAddress, senderIp: egressInterface.ipAddress, targetMac: "00:00:00:00:00:00", targetIp: forwarding.forwardedPacket.destinationIp })));
-      if (!arpRequest.deliveredTo.has(destination.id)) {
-        return { forwarding: { ...forwarding, forwarded: false, reason: "no-route", forwardedPacket: undefined }, deliveredTo: [], arp: { ingressResolved: ingressArpResolved, egressResolved: false } };
+    for (let hop = 0; hop < maxRouterHops; hop += 1) {
+      if (visitedRouters.has(currentRouterId)) {
+        const forwarding = {
+          ...(lastForwarding ?? {
+            forwarded: false,
+            reason: "no-route" as const,
+            ingressInterface: currentIngressInterfaceName,
+            originalPacket: currentPacket,
+            natApplied: false,
+          }),
+          forwarded: false,
+          reason: "no-route" as const,
+          forwardedPacket: undefined,
+        };
+        return {
+          forwarding,
+          deliveredTo: [],
+          arp: { ingressResolved: ingressArpResolved, egressResolved: lastEgressArpResolved },
+        };
       }
-            const requestBytes = serializeArpPacket({ operation: "request", senderMac: egressInterface.macAddress, senderIp: egressInterface.ipAddress, targetMac: "00:00:00:00:00:00", targetIp: forwarding.forwardedPacket.destinationIp });
-      const request = readArpPacket(requestBytes);
-      const replyBytes = serializeArpPacket({ operation: "reply", senderMac: destination.networkInterface.macAddress, senderIp: destination.networkInterface.ipAddress!, targetMac: request.senderMac, targetIp: request.senderIp });
-      const reply = readArpPacket(replyBytes);
-      const arpReply = this.forwardFromSwitch(destinationLink.switchDevice, destinationLink.switchPortId, this.encodeDecodeEthernetFrame({ sourceMac: reply.senderMac, destinationMac: reply.targetMac, vlanId: egressVlan }, ETHERTYPE_ARP, replyBytes));
-      if (!arpReply.egressPorts.has(egress.switchDevice.id + ":" + egress.switchPortId)) return { forwarding: { ...forwarding, forwarded: false, reason: "no-route", forwardedPacket: undefined }, deliveredTo: [], arp: { ingressResolved: ingressArpResolved, egressResolved: false } };
-      this.routerArpCache.set(routerArpKey, reply.senderMac);
-      egressArpResolved = true;
+      visitedRouters.add(currentRouterId);
+
+      const hopForwarding = forwardStructuredIpv4Packet(currentRouter, currentIngressInterfaceName, currentPacket);
+      lastForwarding = hopForwarding;
+      if (!hopForwarding.forwarded || !hopForwarding.forwardedPacket || !hopForwarding.egressInterface) {
+        if (!hopForwarding.icmpErrorPacket) {
+          return {
+            forwarding: hopForwarding,
+            deliveredTo: [],
+            arp: { ingressResolved: ingressArpResolved, egressResolved: lastEgressArpResolved },
+          };
+        }
+        // Preserve the current lab behavior: routing errors are returned to the
+        // original source host through its directly connected access segment.
+        const errorFrame = this.forwardFromSwitch(
+          ingress.switchDevice,
+          ingress.switchPortId,
+          this.encodeDecodeEthernetFrame({
+            sourceMac: ingressInterface.macAddress,
+            destinationMac: source.networkInterface.macAddress,
+            vlanId: ingressVlan,
+          }, ETHERTYPE_IPV4, serializeIpv4Packet(hopForwarding.icmpErrorPacket)),
+        );
+        return {
+          forwarding: hopForwarding,
+          deliveredTo: errorFrame.deliveredTo.has(source.id) ? [source.id] : [],
+          arp: { ingressResolved: ingressArpResolved, egressResolved: lastEgressArpResolved },
+        };
+      }
+
+      const egress = this.routerPorts.get(`${currentRouterId}:${hopForwarding.egressInterface}`);
+      if (!egress || egress.status !== "up") {
+        throw new Error(`Router egress interface ${hopForwarding.egressInterface} is not connected and up`);
+      }
+      const egressInterface = currentRouter.getInterfaces().find(
+        (item) => item.name === hopForwarding.egressInterface,
+      );
+      if (!egressInterface || egressInterface.status !== "up") {
+        throw new Error(`Router egress interface ${hopForwarding.egressInterface} is down`);
+      }
+
+      // RouterCore resolves recursive static routes to the directly connected
+      // next hop. Each L3 hop must resolve that neighbor on its own L2 segment.
+      const route = currentRouter.route(hopForwarding.forwardedPacket.destinationIp);
+      const nextHopIp = route.nextHopIp ?? hopForwarding.forwardedPacket.destinationIp;
+      const nextRouterEntry = [...this.routerPorts.entries()].find(([, entry]) => {
+        if (entry.router.id === currentRouterId || entry.status !== "up") return false;
+        const iface = entry.router.getInterfaces().find((item) => item.name === entry.interfaceName);
+        return iface?.status === "up" && iface.ipAddress === nextHopIp;
+      });
+      const nextRouter = nextRouterEntry?.[1];
+      const nextRouterInterface = nextRouter?.router.getInterfaces().find(
+        (item) => item.name === nextRouter.interfaceName,
+      );
+      const destination = nextRouter
+        ? undefined
+        : [...this.devices.values()].find((device) => device.networkInterface.ipAddress === nextHopIp);
+      const destinationLink = destination && [...this.links.values()].find(
+        (link) => link.device.id === destination.id && link.getStatus() === "up",
+      );
+
+      if (!nextRouter && (!destination || !destinationLink || destination.networkInterface.status !== "up")) {
+        return {
+          forwarding: { ...hopForwarding, forwarded: false, reason: "no-route", forwardedPacket: undefined },
+          deliveredTo: [],
+          arp: { ingressResolved: ingressArpResolved, egressResolved: false },
+        };
+      }
+
+      const targetSwitch = nextRouter?.switchDevice ?? destinationLink!.switchDevice;
+      const targetPortId = nextRouter?.switchPortId ?? destinationLink!.switchPortId;
+      const targetPortKey = `${targetSwitch.id}:${targetPortId}`;
+      const egressVlan = egressInterface.vlanId
+        ?? nextRouterInterface?.vlanId
+        ?? (destinationLink ? sourceVlan(destinationLink) : 1);
+
+      if (targetSwitch.id !== egress.switchDevice.id
+        && !this.hasSwitchPath(egress.switchDevice.id, targetSwitch.id, egressVlan)) {
+        return {
+          forwarding: { ...hopForwarding, forwarded: false, reason: "no-route", forwardedPacket: undefined },
+          deliveredTo: [],
+          arp: { ingressResolved: ingressArpResolved, egressResolved: false },
+        };
+      }
+
+      const targetMac = nextRouterInterface?.macAddress ?? destination?.networkInterface.macAddress;
+      if (!targetMac) {
+        return {
+          forwarding: { ...hopForwarding, forwarded: false, reason: "no-route", forwardedPacket: undefined },
+          deliveredTo: [],
+          arp: { ingressResolved: ingressArpResolved, egressResolved: false },
+        };
+      }
+
+      const routerArpKey = `${currentRouterId}:${hopForwarding.egressInterface}:${nextHopIp}`;
+      let egressArpResolved = this.routerArpCache.get(routerArpKey) === targetMac;
+      if (!egressArpResolved) {
+        const arpRequestBytes = serializeArpPacket({
+          operation: "request",
+          senderMac: egressInterface.macAddress,
+          senderIp: egressInterface.ipAddress,
+          targetMac: "00:00:00:00:00:00",
+          targetIp: nextHopIp,
+        });
+        const arpRequest = this.forwardFromSwitch(
+          egress.switchDevice,
+          egress.switchPortId,
+          this.encodeDecodeEthernetFrame({
+            sourceMac: egressInterface.macAddress,
+            destinationMac: "ff:ff:ff:ff:ff:ff",
+            vlanId: egressVlan,
+          }, ETHERTYPE_ARP, arpRequestBytes),
+        );
+        const requestReachedNeighbor = nextRouter
+          ? arpRequest.egressPorts.has(targetPortKey)
+          : arpRequest.deliveredTo.has(destination!.id);
+        if (!requestReachedNeighbor) {
+          return {
+            forwarding: { ...hopForwarding, forwarded: false, reason: "no-route", forwardedPacket: undefined },
+            deliveredTo: [],
+            arp: { ingressResolved: ingressArpResolved, egressResolved: false },
+          };
+        }
+
+        const request = readArpPacket(arpRequestBytes);
+        const replyBytes = serializeArpPacket({
+          operation: "reply",
+          senderMac: targetMac,
+          senderIp: nextHopIp,
+          targetMac: request.senderMac,
+          targetIp: request.senderIp,
+        });
+        const reply = readArpPacket(replyBytes);
+        const arpReply = this.forwardFromSwitch(
+          targetSwitch,
+          targetPortId,
+          this.encodeDecodeEthernetFrame({
+            sourceMac: reply.senderMac,
+            destinationMac: reply.targetMac,
+            vlanId: egressVlan,
+          }, ETHERTYPE_ARP, replyBytes),
+        );
+        if (!arpReply.egressPorts.has(`${egress.switchDevice.id}:${egress.switchPortId}`)) {
+          return {
+            forwarding: { ...hopForwarding, forwarded: false, reason: "no-route", forwardedPacket: undefined },
+            deliveredTo: [],
+            arp: { ingressResolved: ingressArpResolved, egressResolved: false },
+          };
+        }
+        this.routerArpCache.set(routerArpKey, reply.senderMac);
+        egressArpResolved = true;
+      }
+      lastEgressArpResolved = egressArpResolved;
+
+      // Re-encapsulate the decremented IPv4 datagram for this specific neighbor.
+      // The next router will receive a fresh Ethernet frame with this hop's MACs.
+      const egressWire = serializeEthernetFrame({
+        sourceMac: egressInterface.macAddress,
+        destinationMac: this.routerArpCache.get(routerArpKey)!,
+        vlanId: egressVlan,
+      }, ETHERTYPE_IPV4, serializeIpv4Packet(hopForwarding.forwardedPacket));
+      const decodedEgress = readEthernetFrame(egressWire);
+      const decodedPacket = readSerializedIpv4Packet(decodedEgress.payload);
+      const egressFrame = this.forwardFromSwitch(
+        egress.switchDevice,
+        egress.switchPortId,
+        { ...decodedEgress.frame, payload: decodedEgress.payload },
+      );
+
+      if (nextRouter) {
+        if (!egressFrame.egressPorts.has(targetPortKey)) {
+          return {
+            forwarding: { ...hopForwarding, forwarded: false, reason: "no-route", forwardedPacket: undefined },
+            deliveredTo: [],
+            arp: { ingressResolved: ingressArpResolved, egressResolved: egressArpResolved },
+          };
+        }
+        currentRouter = nextRouter.router;
+        currentRouterId = nextRouter.router.id;
+        currentIngressInterfaceName = nextRouter.interfaceName;
+        currentPacket = decodedPacket;
+        continue;
+      }
+
+      const deliveredTo = egressFrame.deliveredTo.has(destination!.id) ? [destination!.id] : [];
+      if (deliveredTo.length === 0) {
+        return {
+          forwarding: { ...hopForwarding, forwarded: false, reason: "no-route", forwardedPacket: undefined },
+          deliveredTo,
+          arp: { ingressResolved: ingressArpResolved, egressResolved: egressArpResolved },
+        };
+      }
+      const transportHost = this.transportHosts.get(destination!.id);
+      const transport = transportHost
+        && (decodedPacket.protocol === "udp" || decodedPacket.protocol === "tcp")
+        ? transportHost.deliverPacket(decodedPacket)
+        : undefined;
+      return {
+        forwarding: hopForwarding,
+        deliveredTo,
+        arp: { ingressResolved: ingressArpResolved, egressResolved: egressArpResolved },
+        ...(transport ? { transport } : {}),
+      };
     }
 
-    const egressWire = serializeEthernetFrame({
-      sourceMac: egressInterface.macAddress,
-      destinationMac: this.routerArpCache.get(routerArpKey)!,
-      vlanId: egressVlan,
-    }, ETHERTYPE_IPV4, serializeIpv4Packet(forwarding.forwardedPacket));
-    const decodedEgress = readEthernetFrame(egressWire);
-    const decodedEgressPacket = readSerializedIpv4Packet(decodedEgress.payload);
-    const egressFrame = this.forwardFromSwitch(egress.switchDevice, egress.switchPortId, {
-      ...decodedEgress.frame,
-      payload: decodedEgress.payload,
-    });
-    const deliveredTo = egressFrame.deliveredTo.has(destination.id) ? [destination.id] : [];
-    const transportHost = this.transportHosts.get(destination.id);
-    const transport = deliveredTo.length === 1 && transportHost
-      && (forwarding.forwardedPacket.protocol === "udp" || forwarding.forwardedPacket.protocol === "tcp")
-      ? transportHost.deliverPacket(decodedEgressPacket)
-      : undefined;
+    const forwarding = {
+      ...(lastForwarding ?? {
+        forwarded: false,
+        reason: "no-route" as const,
+        ingressInterface: currentIngressInterfaceName,
+        originalPacket: currentPacket,
+        natApplied: false,
+      }),
+      forwarded: false,
+      reason: "no-route" as const,
+      forwardedPacket: undefined,
+    };
     return {
       forwarding,
-      deliveredTo,
-      arp: { ingressResolved: ingressArpResolved, egressResolved: egressArpResolved },
-      ...(transport ? { transport } : {}),
+      deliveredTo: [],
+      arp: { ingressResolved: ingressArpResolved, egressResolved: lastEgressArpResolved },
     };
   }
 
