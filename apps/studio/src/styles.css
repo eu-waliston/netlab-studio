@@ -1160,3 +1160,6 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 @media(max-width:640px){.topbar{align-items:flex-start}.project-name{order:3;flex-basis:100%}.top-actions{margin-left:auto;flex-wrap:wrap}.command-center{max-height:190px;overflow:auto}.canvas-controls{right:8px;bottom:8px}.canvas-hud{left:9px;right:9px;font-size:9px}.device-node{width:116px;min-height:76px}.editor{min-width:0}}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #55f2e5;outline-offset:2px}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+
+/* Connection and endpoint health states */
+.device-node.has-links .node-port{background:#4adeb4;box-shadow:0 0 8px #4adeb488}.device-node.isolated .node-port{background:#f2b65c;box-shadow:0 0 7px #f2b65c66}.device-node.isolated{border-style:dashed}.link-invalid{stroke:#fb7185!important;filter:drop-shadow(0 0 5px #fb718588)!important;animation:none!important}.link-valid{stroke:#55f2e5}
