@@ -118,7 +118,9 @@ export function Network3DView({ nodes, links, selectedId, onSelect, onPositionCh
     }));
     const plinthMeshes = new Map<string, THREE.Mesh>();
     layout.forEach(({ node, x, z }, index) => {
-      const y = node.kind === "server" ? 1.55 : node.kind === "switch" ? 1.15 : node.kind === "router" ? 1.25 : 0.65;
+      // All device models use the same ground reference: their base rests on the pedestal.
+      // Different chassis heights are expressed by geometry, not by floating the whole group.
+      const y = 0.4;
       const position = new THREE.Vector3(THREE.MathUtils.clamp(x, -8.2, 8.2), y, THREE.MathUtils.clamp(z, -5.2, 5.2));
       positions.set(node.id, position);
       const group = new THREE.Group();
