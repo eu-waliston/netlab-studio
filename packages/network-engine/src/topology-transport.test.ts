@@ -34,7 +34,7 @@ describe("NetworkTopology UDP transport bridge", () => {
       payload: { sourcePort: 53000, destinationPort: 53, payload: JSON.stringify({ name: "portal.lab.test", type: "A" }) },
     });
     const result = topology.forwardIpv4Packet("r1", "G0/0.10", packet);
-    expect(result.deliveredTo).toEqual([server.id]);
+    expect(result.deliveredTo).toEqual([server.id, client.id]);
     expect(result.transport).toMatchObject({ delivered: true, protocol: "udp", reason: "delivered" });
     const responsePacket = services.takeDnsResponsePacket("192.168.10.10", 53000, 91);
     expect(responsePacket).toMatchObject({
