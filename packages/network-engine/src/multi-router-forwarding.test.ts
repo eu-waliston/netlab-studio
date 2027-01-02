@@ -197,4 +197,72 @@ describe("NetworkTopology multi-router IPv4 forwarding", () => {
       senderIp: "192.168.10.1",
     });
   });
+  it("keeps NAT state across a multi-router path and translates the return packet", () => {
+    const { topology, client, server, r1 } = createTwoRouterTopology();
+    r1.configureNatInterface("G0/0.10", "inside");
+    r1.configureNatInterface("G0/1.100", "outside");
+
+    const outbound = topology.forwardIpv4Packet(
+      "r1",
+      "G0/0.10",
+      createUdpPacket("192.168.20.20", 105),
+    );
+
+    expect(outbound.forwarding).toMatchObject({
+      forwarded: true,
+      natApplied: false,
+      natAppliedOnPath: true,
+      forwardedPacket: {
+        sourceIp: "192.168.10.10",
+        destinationIp: "192.168.20.20",
+        ttl: 62,
+        payload: { sourcePort: 53000 },
+      },
+    });
+    expect(outbound.deliveredTo).toEqual([server.id]);
+    const receivedRequest = readSerializedIpv4Packet(
+      server.getReceivedFrames().at(-1)!.payload as Uint8Array,
+    );
+    expect(receivedRequest).toMatchObject({
+      sourceIp: "10.0.0.1",
+      destinationIp: "192.168.20.20",
+      ttl: 62,
+      payload: { sourcePort: 10000, destinationPort: 8080 },
+    });
+
+    const inbound = topology.forwardIpv4Packet(
+      "r2",
+      "G0/0.20",
+      createIpv4Packet({
+        sourceIp: "192.168.20.20",
+        destinationIp: "10.0.0.1",
+        ttl: 64,
+        identification: 106,
+        protocol: "udp",
+        payload: { sourcePort: 8080, destinationPort: 10000, payload: "reply" },
+      }),
+    );
+
+    expect(inbound.forwarding).toMatchObject({
+      forwarded: true,
+      natApplied: true,
+      natAppliedOnPath: true,
+      forwardedPacket: {
+        sourceIp: "192.168.20.20",
+        destinationIp: "192.168.10.10",
+        ttl: 62,
+        payload: { sourcePort: 8080, destinationPort: 53000, payload: "reply" },
+      },
+    });
+    expect(inbound.deliveredTo).toEqual([client.id]);
+    expect(readSerializedIpv4Packet(
+      client.getReceivedFrames().at(-1)!.payload as Uint8Array,
+    )).toMatchObject({
+      sourceIp: "192.168.20.20",
+      destinationIp: "192.168.10.10",
+      ttl: 62,
+      payload: { sourcePort: 8080, destinationPort: 53000, payload: "reply" },
+    });
+  });
+
 });
