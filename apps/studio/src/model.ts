@@ -14,6 +14,7 @@ export interface StudioNode {
   vlanId?: number;
   vlans?: number[];
   switchHostname?: string;
+  switchVlans?: Array<{ id: number; name: string }>;
   switchPorts?: Array<{
     name: string;
     mode: "access" | "trunk";
@@ -61,7 +62,7 @@ export function compileTopology(document: TopologyDocument): NetworkTopology {
   document.nodes.forEach((node, index) => {
     if (node.kind === "switch") {
       const device = new SwitchCore(node.id, 24, node.switchHostname ?? node.name);
-      for (const vlanId of node.vlans ?? []) if (vlanId !== 1) device.createVlan(vlanId, `VLAN-${vlanId}`);
+      for (const vlanId of node.vlans ?? []) if (vlanId !== 1) { const vlan = node.switchVlans?.find((item) => item.id === vlanId); device.createVlan(vlanId, vlan?.name ?? `VLAN-${vlanId}`); }
       for (const port of node.switchPorts ?? []) {
         if (port.mode === "access") device.configureAccessPort(port.name, port.accessVlan);
         else device.configureTrunkPort(port.name, port.allowedVlans);
