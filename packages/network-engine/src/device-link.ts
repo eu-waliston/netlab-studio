@@ -327,7 +327,7 @@ export class NetworkTopology {
     link.setStatus(status);
   }
 
-  transmit(sourceDeviceId: string, destinationMac: string, payload = "", vlanId?: number): TransmissionResult {
+  transmit(sourceDeviceId: string, destinationMac: string, payload: unknown = "", vlanId?: number): TransmissionResult {
     const source = this.requireDevice(sourceDeviceId);
     const sourceLink = [...this.links.values()].find((candidate) => candidate.device.id === sourceDeviceId);
     if (!sourceLink || sourceLink.getStatus() !== "up" || source.networkInterface.status !== "up") throw new Error(`Device ${sourceDeviceId} is not connected`);
