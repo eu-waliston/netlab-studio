@@ -350,6 +350,7 @@ export function Network3DView({ nodes, links, selectedId, onSelect, onPositionCh
 
     const tracedNodeIds = traceEvents.flatMap((event) => {
       if (event.type === "packet-start") return [event.sourceDeviceId];
+      if (event.type === "switch-hop") return [event.switchId];
       if (event.type === "router-hop") return [event.routerId];
       if (event.type === "packet-delivered") return [event.destinationDeviceId];
       if (event.type === "packet-dropped" && event.deviceId) return [event.deviceId];
