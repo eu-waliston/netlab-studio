@@ -357,8 +357,8 @@ export class NetworkTopology {
         const portKey = `${current.switchDevice.id}:${egress.portId}`;
         const endpoint = this.portLinks.get(portKey);
         if (endpoint?.getStatus() === "up") {
-          if (endpoint.device.id !== sourceDeviceId) {
-            endpoint.device.receive({ ...frame, vlanId: egress.vlanId });
+          if (endpoint.device.id !== sourceDeviceId
+            && endpoint.device.receive({ ...frame, vlanId: egress.vlanId })) {
             deliveredTo.add(endpoint.device.id);
           }
           continue;
