@@ -294,6 +294,10 @@ export function Network3DView({ nodes, links, selectedId, onSelect, onPositionCh
       }
       return true;
     };
+    const traceNodeAt = (event: Ipv4TraceEvent | undefined): string | undefined => { if(!event)return undefined; if(event.type==="packet-start")return event.sourceDeviceId; if(event.type==="switch-hop")return event.switchId; if(event.type==="router-hop")return event.routerId; if(event.type==="packet-delivered")return event.destinationDeviceId; return event.deviceId; };
+    const selectedTraceNode = selectedTraceIndex === null ? undefined : traceNodeAt(traceEvents[selectedTraceIndex]);
+    const previousTraceNode = selectedTraceIndex === null ? undefined : traceNodeAt(traceEvents[selectedTraceIndex - 1]);
+    const selectedTraceEdge = !!selectedTraceNode && !!previousTraceNode;
     links.forEach((link, linkIndex) => {
       const from = positions.get(link.source);
       const to = positions.get(link.target);
