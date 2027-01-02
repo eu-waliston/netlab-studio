@@ -772,9 +772,16 @@ export class NetworkTopology {
         && (decodedPacket.protocol === "udp" || decodedPacket.protocol === "tcp")
         ? transportHost.deliverPacket(decodedPacket)
         : undefined;
+      const responseDeliveries: string[] = [];
+      if (transport?.delivered && transportHost) {
+        for (const responsePacket of transportHost.drainOutgoingPackets()) {
+          const response = this.forwardIpv4Packet(currentRouterId, hopForwarding.egressInterface, responsePacket);
+          responseDeliveries.push(...response.deliveredTo);
+        }
+      }
       return {
         forwarding: { ...hopForwarding, natAppliedOnPath },
-        deliveredTo,
+        deliveredTo: [...new Set([...deliveredTo, ...responseDeliveries])],
         arp: { ingressResolved: ingressArpResolved, egressResolved: egressArpResolved },
         ...(transport ? { transport } : {}),
       };
