@@ -9,7 +9,7 @@ interface Network3DViewProps {
   selectedId: string | null;
   onSelect: (id: string) => void;
   onPositionChange: (id: string, x: number, y: number) => void;
-  traceEvents: Ipv4TraceEvent[];
+  traceEvents: Ipv4TraceEvent[];\n  selectedTraceIndex: number | null;
 }
 
 const COLORS = {
@@ -19,13 +19,13 @@ const COLORS = {
   router: 0xa78bfa,
 };
 
-export function Network3DView({ nodes, links, selectedId, onSelect, onPositionChange, traceEvents }: Network3DViewProps) {
+export function Network3DView({ nodes, links, selectedId, onSelect, onPositionChange, traceEvents, selectedTraceIndex }: Network3DViewProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const selectRef = useRef(onSelect);
-  const selectedRef = useRef(selectedId);
+  const selectedRef = useRef(selectedId);\n  const selectedTraceRef = useRef(selectedTraceIndex);
   const positionChangeRef = useRef(onPositionChange);
   useEffect(() => { selectRef.current = onSelect; }, [onSelect]);
-  useEffect(() => { selectedRef.current = selectedId; }, [selectedId]);
+  useEffect(() => { selectedRef.current = selectedId; }, [selectedId]);\n  useEffect(() => { selectedTraceRef.current = selectedTraceIndex; }, [selectedTraceIndex]);
   useEffect(() => { positionChangeRef.current = onPositionChange; }, [onPositionChange]);
 
   useEffect(() => {
@@ -370,7 +370,7 @@ export function Network3DView({ nodes, links, selectedId, onSelect, onPositionCh
       world.add(packet);
     }
 
-    const raycaster = new THREE.Raycaster();
+    const traceDeviceId = selectedTraceIndex === null ? undefined : (() => { const event=traceEvents[selectedTraceIndex]; if(!event)return undefined; return event.type==='packet-start'?event.sourceDeviceId:event.type==='switch-hop'?event.switchId:event.type==='router-hop'?event.routerId:event.type==='packet-delivered'?event.destinationDeviceId:event.deviceId; })();\n    const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
     let orbiting = false;
     let moved = false;
@@ -518,7 +518,7 @@ export function Network3DView({ nodes, links, selectedId, onSelect, onPositionCh
       deviceMeshes.forEach((group, id) => {
         const halo = group.children.find((child) => child instanceof THREE.Mesh && child.geometry instanceof THREE.RingGeometry);
         if (halo) {
-          const active = selectedRef.current === id;
+          const active = selectedRef.current === id || traceDeviceId === id;
           (halo.material as THREE.MeshBasicMaterial).opacity = active ? 0.98 : 0.28 + Math.sin(frame * 1.8) * 0.06;
           halo.scale.setScalar(active ? 1.16 : 1);
         }
@@ -553,7 +553,7 @@ export function Network3DView({ nodes, links, selectedId, onSelect, onPositionCh
       renderer.dispose();
       if (renderer.domElement.parentElement === host) host.removeChild(renderer.domElement);
     };
-  }, [nodes, links, traceEvents]);
+  }, [nodes, links, traceEvents, selectedTraceIndex]);
 
   return <div className="network-3d-view" ref={hostRef} aria-label="Ambiente tridimensional da topologia de rede">
     <div className="scene-caption"><span>TRAMA · NETWORK LAB 3D</span><span>CLIQUE PARA INSPECIONAR · ARRASTE PARA MOVER · ARRASTE O FUNDO PARA ORBITAR · SCROLL PARA ZOOM</span></div>
