@@ -13,7 +13,7 @@ export interface StudioNode {
   dnsServer?: string;
   vlanId?: number;
   vlans?: number[];
-  routerInterfaces?: Array<{ name: string; ip: string; subnetMask: string; vlanId?: number }>;
+  routerInterfaces?: Array<{ name: string; ip: string; subnetMask: string; vlanId?: number; status?: 'up' | 'down' }>;
 }
 export interface StudioLink {
   id: string;
@@ -72,6 +72,7 @@ export function compileTopology(document: TopologyDocument): NetworkTopology {
         subnetMask: iface.subnetMask,
         macAddress: macFor(index, interfaceIndex + 1),
         ...(iface.vlanId === undefined ? {} : { vlanId: iface.vlanId }),
+        ...(iface.status === undefined ? {} : { status: iface.status }),
       }));
       topology.addRouter(device);
       routers.set(node.id, device);
