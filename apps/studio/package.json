@@ -1,5 +1,5 @@
 {
-  "name": "@netlab/studio",
+  "name": "@trama/studio",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -11,7 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@netlab/network-engine": "workspace:*",
+    "@trama/network-engine": "workspace:*",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "three": "^0.173.0"

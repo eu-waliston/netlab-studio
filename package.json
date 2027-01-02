@@ -4,16 +4,15 @@
   "version": "0.1.0",
   "packageManager": "pnpm@10.6.5",
   "scripts": {
-    "build": "turbo run build",
     "dev": "turbo run dev",
-    "lint": "turbo run lint",
+    "build": "turbo run build",
     "test": "turbo run test",
     "typecheck": "turbo run typecheck",
-    "format": "prettier --write ."
+    "lint": "turbo run lint"
   },
   "devDependencies": {
     "prettier": "^3.5.3",
-    "turbo": "^2.4.4",
+    "turbo": "2.11.19",
     "typescript": "^5.8.2",
     "vitest": "^3.0.8"
   }

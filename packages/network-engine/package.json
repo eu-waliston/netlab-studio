@@ -1,5 +1,5 @@
 {
-  "name": "@netlab/network-engine",
+  "name": "@trama/network-engine",
   "version": "0.1.0",
   "private": true,
   "type": "module",
