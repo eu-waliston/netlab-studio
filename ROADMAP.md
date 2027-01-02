@@ -23,12 +23,13 @@ Este documento separa o que já existe do que ainda precisa ser construído. O p
 - [x] Encapsular e decapsular IPv4 serializado em Ethernet nos limites host/roteador, com ARP binário para resolução do gateway e do host diretamente conectado.
 - [x] Encaminhar datagramas IPv4 automaticamente por múltiplos roteadores, resolvendo o next-hop recursivo e criando um novo frame Ethernet em cada salto L3.
 - [x] Resolver next-hops estáticos recursivos no RouterCore até uma interface diretamente conectada e integrar a resolução ao encaminhamento multi-roteador.
-- [ ] Unificar o estado de transporte, NAT, ACL e topologia; evitar APIs paralelas que não participem da simulação real.
+- [x] Integrar NAT/PAT TCP/UDP, ACLs inbound/outbound e entrega de transporte ao caminho real de encaminhamento Ethernet da topologia; o helper `forwardNatPacket` permanece apenas para compatibilidade e inspeção de tradução.
 - [x] Implementar ICMP destination-unreachable e time-exceeded gerados pelo encaminhamento.
 - [x] Decrementar TTL em cada salto L3 e interromper loops de roteamento; produzir falhas para rotas ausentes e interfaces down.
 - [x] Adicionar checksums IPv4/TCP/UDP/ICMP e validação de pacotes.
 - [ ] Implementar fragmentação IPv4 e remontagem com limites e expiração.
-- [ ] Completar NAT/PAT para fluxos bidirecionais, ICMP e limpeza determinística de estados.
+- [x] Implementar NAT estático e PAT bidirecional para TCP/UDP no encaminhamento real da topologia, com ACLs avaliadas nos limites de entrada e saída.
+- [ ] Ampliar NAT para ICMP e adicionar expiração/limpeza determinística dos estados de tradução.
 
 ### P1 — Serviços de rede
 - [ ] DNS autoritativo/cache, tipos A/AAAA/CNAME e resolução via topologia.
