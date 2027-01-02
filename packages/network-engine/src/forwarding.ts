@@ -1,8 +1,8 @@
 import { createIpv4Packet, decrementIpv4Ttl, rewriteIpv4Packet, type IcmpMessage, type Ipv4Packet, type TcpSegment, type UdpDatagram } from "./packet.js";
 import type { RouterCore } from "./router-core.js";
 import type { AclPacket } from "./acl.js";
-import type { NatIcmpPacket } from "./nat.js";
-import { serializeIpv4Packet } from "./wire.js";
+import type { NatIcmpPacket, NatQuotedPacket } from "./nat.js";
+import { readIcmpQuotedPacket, rewriteIcmpQuotedPacket, serializeIpv4Packet } from "./wire.js";
 
 export interface StructuredForwardingResult {
   forwarded: boolean;
@@ -38,13 +38,7 @@ function createRoutingError(
     payload: {
       type,
       code,
-      data: JSON.stringify({
-        sourceIp: originalPacket.sourceIp,
-        destinationIp: originalPacket.destinationIp,
-        protocol: originalPacket.protocol,
-        identification: originalPacket.identification,
-        ...(nextHopMtu === undefined ? {} : { nextHopMtu }),
-      }),
+      quotedPacket: serializeIpv4Packet(originalPacket).slice(0, 28),
       ...(nextHopMtu === undefined ? {} : { nextHopMtu }),
     },
   });
@@ -66,33 +60,60 @@ export function forwardStructuredIpv4Packet(router: RouterCore, ingressInterface
   if (role) {
     if (packet.protocol === "icmp") {
       const message = packet.payload as IcmpMessage;
-      if (message.identifier === undefined
-        || (message.type !== "echo-request" && message.type !== "echo-reply")) {
-        return { forwarded: false, reason: "unsupported-nat-protocol", ingressInterface, originalPacket: packet, natApplied: false };
-      }
-      const natPacket: NatIcmpPacket = {
-        protocol: "icmp",
-        icmpType: message.type,
-        sourceIp: packet.sourceIp,
-        destinationIp: packet.destinationIp,
-        identifier: message.identifier,
-      };
-      if (role === "inside") {
-        const translated = router.translateNatIcmpOutbound(natPacket);
-        if (!translated) {
-          return { forwarded: false, reason: "unsupported-nat-protocol", ingressInterface, originalPacket: packet, natApplied: false };
+      const isIcmpError = message.type === "destination-unreachable" || message.type === "time-exceeded";
+      if (role === "outside" && isIcmpError) {
+        if (!message.quotedPacket) {
+          return { forwarded: false, reason: "nat-unmatched", ingressInterface, originalPacket: packet, natApplied: false };
         }
-        candidate = rewriteIpv4Packet(packet, { sourceIp: translated.sourceIp }, {
-          icmpIdentifier: translated.identifier,
-        });
-      } else {
-        const translated = router.translateNatIcmpInbound(natPacket);
+        let quoted: NatQuotedPacket;
+        try {
+          quoted = readIcmpQuotedPacket(message.quotedPacket);
+        } catch {
+          return { forwarded: false, reason: "nat-unmatched", ingressInterface, originalPacket: packet, natApplied: false };
+        }
+        const translated = router.translateNatIcmpErrorInbound(quoted, packet.destinationIp);
         if (!translated) {
           return { forwarded: false, reason: "nat-unmatched", ingressInterface, originalPacket: packet, natApplied: false };
         }
-        candidate = rewriteIpv4Packet(packet, { destinationIp: translated.destinationIp }, {
-          icmpIdentifier: translated.identifier,
+        const quotedPacket = rewriteIcmpQuotedPacket(message.quotedPacket, {
+          sourceIp: translated.quotedSourceIp,
+          ...(translated.quotedSourcePort === undefined ? {} : { sourcePort: translated.quotedSourcePort }),
+          ...(translated.quotedIcmpIdentifier === undefined ? {} : { icmpIdentifier: translated.quotedIcmpIdentifier }),
         });
+        const rewrittenOuter = rewriteIpv4Packet(packet, { destinationIp: translated.destinationIp });
+        candidate = {
+          ...rewrittenOuter,
+          payload: { ...(rewrittenOuter.payload as IcmpMessage), quotedPacket },
+        };
+      } else {
+        if (message.identifier === undefined
+          || (message.type !== "echo-request" && message.type !== "echo-reply")) {
+          return { forwarded: false, reason: "unsupported-nat-protocol", ingressInterface, originalPacket: packet, natApplied: false };
+        }
+        const natPacket: NatIcmpPacket = {
+          protocol: "icmp",
+          icmpType: message.type,
+          sourceIp: packet.sourceIp,
+          destinationIp: packet.destinationIp,
+          identifier: message.identifier,
+        };
+        if (role === "inside") {
+          const translated = router.translateNatIcmpOutbound(natPacket);
+          if (!translated) {
+            return { forwarded: false, reason: "unsupported-nat-protocol", ingressInterface, originalPacket: packet, natApplied: false };
+          }
+          candidate = rewriteIpv4Packet(packet, { sourceIp: translated.sourceIp }, {
+            icmpIdentifier: translated.identifier,
+          });
+        } else {
+          const translated = router.translateNatIcmpInbound(natPacket);
+          if (!translated) {
+            return { forwarded: false, reason: "nat-unmatched", ingressInterface, originalPacket: packet, natApplied: false };
+          }
+          candidate = rewriteIpv4Packet(packet, { destinationIp: translated.destinationIp }, {
+            icmpIdentifier: translated.identifier,
+          });
+        }
       }
       natApplied = true;
     } else if (packet.protocol === "tcp" || packet.protocol === "udp") {
