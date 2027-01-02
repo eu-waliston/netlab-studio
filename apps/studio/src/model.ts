@@ -44,6 +44,7 @@ export const starterTopology: TopologyDocument = {
 };
 
 export function compileTopology(document: TopologyDocument): NetworkTopology {
+  validateTopologyDocument(document);
   const topology = new NetworkTopology();
   const switches = new Map<string, SwitchCore>();
   const routers = new Map<string, RouterCore>();
@@ -138,4 +139,53 @@ export function compileTopology(document: TopologyDocument): NetworkTopology {
 
 function macFor(index: number, suffix: number): string {
   return `02:4e:4c:00:${index.toString(16).padStart(2, "0")}:${suffix.toString(16).padStart(2, "0")}`;
+}
+
+
+/** Rejects malformed editor documents before mutating the network-engine model. */
+function validateTopologyDocument(document: TopologyDocument): void {
+  if (!document || document.version !== 1 || typeof document.name !== "string" ||
+      !Array.isArray(document.nodes) || !Array.isArray(document.links)) {
+    throw new Error("Invalid topology document");
+  }
+
+  const nodeIds = new Set<string>();
+  for (const node of document.nodes) {
+    if (!node || typeof node.id !== "string" || !node.id.trim() ||
+        typeof node.name !== "string" || !node.name.trim() ||
+        !["pc", "server", "switch", "router"].includes(node.kind) ||
+        !Number.isFinite(node.x) || !Number.isFinite(node.y)) {
+      throw new Error("Topology contains an invalid device");
+    }
+    if (nodeIds.has(node.id)) throw new Error(`Duplicate device id: ${node.id}`);
+    nodeIds.add(node.id);
+
+    const vlanIds = [
+      ...(node.vlanId === undefined ? [] : [node.vlanId]),
+      ...(node.vlans ?? []),
+      ...(node.routerInterfaces ?? []).flatMap((iface) => iface.vlanId === undefined ? [] : [iface.vlanId]),
+    ];
+    if (vlanIds.some((id) => !Number.isInteger(id) || id < 1 || id > 4094)) {
+      throw new Error(`Device ${node.id} contains an invalid VLAN id`);
+    }
+    if (node.vlans && new Set(node.vlans).size !== node.vlans.length) {
+      throw new Error(`Device ${node.id} contains duplicate VLAN ids`);
+    }
+    if (node.routerInterfaces) {
+      const names = node.routerInterfaces.map((iface) => iface.name);
+      if (names.some((name) => typeof name !== "string" || !name.trim()) || new Set(names).size !== names.length) {
+        throw new Error(`Router ${node.id} contains invalid or duplicate interface names`);
+      }
+    }
+  }
+
+  const linkIds = new Set<string>();
+  for (const link of document.links) {
+    if (!link || typeof link.id !== "string" || !link.id.trim() ||
+        !nodeIds.has(link.source) || !nodeIds.has(link.target) || link.source === link.target) {
+      throw new Error("Topology contains an invalid link");
+    }
+    if (linkIds.has(link.id)) throw new Error(`Duplicate link id: ${link.id}`);
+    linkIds.add(link.id);
+  }
 }

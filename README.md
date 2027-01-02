@@ -4,7 +4,7 @@
 
 NetLab Studio é um projeto educacional em desenvolvimento que combina um editor visual de topologias com um motor de rede determinístico escrito em TypeScript. A proposta é aproximar o que aparece no diagrama do comportamento que acontece dentro da rede: dispositivos, enlaces, quadros, pacotes e encaminhamento.
 
-> **Status:** desenvolvimento ativo. O editor 2D é um MVP funcional; o motor já cobre uma base relevante de switching e IPv4. Serviços de aplicação, roteamento dinâmico, CLI e recursos avançados de laboratório seguem no roadmap.
+> **Status:** versão educacional 0.1 com escopo principal entregue. O motor cobre switching, VLAN, IPv4, roteamento, ACL, NAT/PAT, transporte determinístico e serviços DNS/HTTP/DHCP simplificados. Os limites e recursos adiados estão documentados em [ROADMAP.md](./ROADMAP.md).
 
 ## Visão geral
 
@@ -151,16 +151,11 @@ Também é possível executar os testes apenas do motor:
 pnpm --filter @netlab/network-engine test
 \`\`\`
 
-## Roadmap
+## Estado e evolução
 
-O desenvolvimento é organizado por etapas. Entre os próximos marcos estão:
+A versão educacional 0.1 entrega o editor visual 2D e o motor determinístico com os principais fluxos de switching, IPv4, roteamento, NAT/PAT e serviços básicos. O projeto não pretende simular integralmente equipamentos comerciais nem todos os RFCs.
 
-- **Serviços de rede:** DNS autoritativo/cache, HTTP simulado, DHCP integrado à topologia e outros serviços de host.
-- **Roteamento e switching:** RIPv2, OSPF, RSTP completo, Port Security, EtherChannel e IPv6.
-- **Experiência de laboratório:** CLI por dispositivo, inspetor de pacotes, timeline, logs e simulação passo a passo.
-- **Plataforma educacional:** catálogo de labs, objetivos verificáveis, persistência de projetos, progresso e acessibilidade.
-
-Consulte [ROADMAP.md](./ROADMAP.md) para o estado detalhado de cada entrega e suas limitações.
+Consulte [ROADMAP.md](./ROADMAP.md) para o inventário do que está entregue, limitações técnicas e ideias explicitamente adiadas. A evolução passa a priorizar correções, estabilidade e melhorias concretas de usabilidade, sem ampliar o escopo por padrão.
 
 ## Princípios do projeto
 
