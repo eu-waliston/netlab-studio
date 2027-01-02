@@ -117,7 +117,7 @@ export class RouterCore {
     return this.nat.translateInbound(packet);
   }
 
-  translateNatIcmpOutbound(packet: NatIcmpPacket): NatIcmpTranslation {
+  translateNatIcmpOutbound(packet: NatIcmpPacket): NatIcmpTranslation | undefined {
     const inside = [...this.natInterfaceRoles.values()].includes("inside");
     if (!inside) throw new Error("NAT requires at least one inside interface");
     const outsideEntry = [...this.natInterfaceRoles.entries()].find(([, role]) => role === "outside");
