@@ -309,8 +309,8 @@ export function Network3DView({ nodes, links, selectedId, onSelect }: Network3DV
       renderer.domElement.removeEventListener("pointerup", onPointerUp);
       renderer.domElement.removeEventListener("wheel", onWheel);
       scene.traverse((object) => {
+        if (object instanceof THREE.Mesh) object.geometry.dispose();
         if (object instanceof THREE.Mesh || object instanceof THREE.Sprite) {
-          object.geometry?.dispose?.();
           const materials = Array.isArray(object.material) ? object.material : [object.material];
           materials.forEach((entry) => {
             if ("map" in entry && entry.map) entry.map.dispose();
