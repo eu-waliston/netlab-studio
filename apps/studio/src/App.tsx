@@ -165,6 +165,7 @@ export function App() {
           <div className={`inspector-icon node-${selected.kind}`}>{palette.find((item) => item.kind === selected.kind)?.glyph}</div>
           <div className="selected-title"><strong>{selected.name}</strong><small>{selected.kind.toUpperCase()} · {selected.id}</small></div>
           <label>Nome do dispositivo<input value={selected.name} onChange={(event) => updateNode(selected.id, { name: event.target.value })}/></label>
+          {selected.kind === "switch" && <label>VLANs permitidas no trunk<input value={(selected.vlans ?? [1]).join(",")} placeholder="1,10,20" onChange={(event) => updateNode(selected.id, { vlans: event.target.value.split(",").map((value) => Number(value.trim())).filter((value) => Number.isInteger(value) && value >= 1 && value <= 4094) })}/></label>}
           {(selected.kind === "pc" || selected.kind === "server" || selected.kind === "router") && <>
             <label>Endereço IPv4<input value={selected.ip ?? ""} placeholder="192.168.10.10" onChange={(event) => updateNode(selected.id, { ip: event.target.value })}/></label>
             <label>Máscara de sub-rede<input value={selected.subnetMask ?? "255.255.255.0"} onChange={(event) => updateNode(selected.id, { subnetMask: event.target.value })}/></label>
