@@ -84,6 +84,7 @@ export class NetworkServiceHost {
     const key = endpointKey(source);
     this.dnsResponses.delete(key);
     const result = this.transport.sendUdp(sourceIp, this.ipAddress, 53, JSON.stringify({ name, type }), sourcePort);
+    this.transport.drainOutgoingPackets();
     if (!result.delivered) throw new Error(`DNS request failed: ${result.reason}`);
     const response = this.dnsResponses.get(key);
     this.dnsResponses.delete(key);
@@ -95,6 +96,7 @@ export class NetworkServiceHost {
     const connection = this.transport.connectTcp(sourceIp, this.ipAddress, 80, sourcePort);
     this.httpResponses.delete(endpointKey(connection.local));
     const sent = this.transport.sendTcp(connection.id, JSON.stringify(request));
+    this.transport.drainOutgoingPackets();
     if (!sent.delivered) throw new Error(`HTTP request failed: ${sent.reason}`);
     const response = this.httpResponses.get(endpointKey(connection.local));
     this.httpResponses.delete(endpointKey(connection.local));
