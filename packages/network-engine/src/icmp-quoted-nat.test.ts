@@ -192,4 +192,47 @@ describe("quoted ICMP errors and NAT translation", () => {
     expect(result.forwarded).toBe(false);
     expect(result.reason).toBe("nat-unmatched");
   });
+  it("quotes the original datagram in generated destination-unreachable and time-exceeded errors", () => {
+    const noRouteRouter = new RouterCore("no-route-router", "NoRoute");
+    noRouteRouter.addInterface({
+      name: "lan", ipAddress: "192.0.2.1", subnetMask: "255.255.255.0",
+      macAddress: "02:00:00:00:03:01",
+    });
+    const originalNoRoute = createIpv4Packet({
+      sourceIp: "192.0.2.10", destinationIp: "198.51.100.10",
+      ttl: 32, identification: 21, protocol: "udp",
+      payload: { sourcePort: 54000, destinationPort: 53, payload: "dns" },
+    });
+    const noRoute = forwardStructuredIpv4Packet(noRouteRouter, "lan", originalNoRoute);
+    const unreachable = noRoute.icmpErrorPacket!;
+    expect((unreachable.payload as IcmpMessage).type).toBe("destination-unreachable");
+    expect(readIcmpQuotedPacket((unreachable.payload as IcmpMessage).quotedPacket!)).toMatchObject({
+      protocol: "udp", sourceIp: "192.0.2.10", destinationIp: "198.51.100.10",
+      sourcePort: 54000, destinationPort: 53,
+    });
+
+    const ttlRouter = new RouterCore("ttl-router", "TTL");
+    ttlRouter.addInterface({
+      name: "lan", ipAddress: "192.0.2.1", subnetMask: "255.255.255.0",
+      macAddress: "02:00:00:00:04:01",
+    });
+    ttlRouter.addInterface({
+      name: "wan", ipAddress: "198.51.100.1", subnetMask: "255.255.255.0",
+      macAddress: "02:00:00:00:04:02",
+    });
+    const originalExpired = createIpv4Packet({
+      sourceIp: "192.0.2.11", destinationIp: "198.51.100.20",
+      ttl: 1, identification: 22, protocol: "udp",
+      payload: { sourcePort: 54001, destinationPort: 53, payload: "dns" },
+    });
+    const expired = forwardStructuredIpv4Packet(ttlRouter, "lan", originalExpired);
+    const timeExceeded = expired.icmpErrorPacket!;
+    expect((timeExceeded.payload as IcmpMessage).type).toBe("time-exceeded");
+    expect(readIcmpQuotedPacket((timeExceeded.payload as IcmpMessage).quotedPacket!)).toMatchObject({
+      protocol: "udp", sourceIp: "192.0.2.11", destinationIp: "198.51.100.20",
+      sourcePort: 54001, destinationPort: 53,
+    });
+    expect(readSerializedIpv4Packet(serializeIpv4Packet(timeExceeded)).protocol).toBe("icmp");
+  });
+
 });
