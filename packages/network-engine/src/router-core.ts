@@ -1,7 +1,7 @@
 import { getIpv4Network, ipv4ToNumber, isInSameSubnet } from "./ipv4.js";
 import type { PortStatus } from "./types.js";
 import { AccessControlList, type AclDecision, type AclDirection, type AclPacket } from "./acl.js";
-import { NatCore, type NatIcmpPacket, type NatIcmpTranslation, type NatPacket, type NatTranslation } from "./nat.js";
+import { NatCore, type NatIcmpErrorTranslation, type NatIcmpPacket, type NatIcmpTranslation, type NatPacket, type NatQuotedPacket, type NatTranslation } from "./nat.js";
 import { Ipv4ReassemblyBuffer, type Ipv4ReassemblyStats } from "./fragmentation.js";
 
 export type NatInterfaceRole = "inside" | "outside";
@@ -138,6 +138,17 @@ export class RouterCore {
     const outside = this.requireInterface(outsideEntry[0]);
     if (outside.status !== "up") throw new Error("NAT outside interface is down");
     return this.nat.translateIcmpInbound(packet);
+  }
+
+  translateNatIcmpErrorInbound(
+    quoted: NatQuotedPacket,
+    outerDestinationIp: string,
+  ): NatIcmpErrorTranslation | undefined {
+    const outsideEntry = [...this.natInterfaceRoles.entries()].find(([, role]) => role === "outside");
+    if (!outsideEntry) throw new Error("NAT outside interface is not configured");
+    const outside = this.requireInterface(outsideEntry[0]);
+    if (outside.status !== "up") throw new Error("NAT outside interface is down");
+    return this.nat.translateIcmpErrorInbound(quoted, outerDestinationIp);
   }
 
   /** Advance the router's deterministic NAT clock and expire idle PAT mappings. */
