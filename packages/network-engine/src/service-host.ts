@@ -19,11 +19,15 @@ export class NetworkServiceHost {
   ) {
     this.transport.listenUdp(ipAddress, 53, (payload, source) => {
       const query = parseDnsQuery(payload);
-      this.dnsResponses.set(endpointKey(source), this.dns.resolve(query.name, query.type));
+      const response = this.dns.resolve(query.name, query.type);
+      this.dnsResponses.set(endpointKey(source), response);
+      this.transport.enqueueIpv4Packet(createIpv4Packet({ sourceIp: this.ipAddress, destinationIp: source.ipAddress, ttl: 64, identification: 0, protocol: "udp", payload: { sourcePort: 53, destinationPort: source.port, payload: JSON.stringify(response) } }));
     });
     this.transport.listenTcp(ipAddress, 80, (payload, source) => {
       const request = parseHttpRequest(payload);
-      this.httpResponses.set(endpointKey(source), this.http.handle(request));
+      const response = this.http.handle(request);
+      this.httpResponses.set(endpointKey(source), response);
+      this.transport.enqueueIpv4Packet(createIpv4Packet({ sourceIp: this.ipAddress, destinationIp: source.ipAddress, ttl: 64, identification: 0, protocol: "tcp", payload: { sourcePort: 80, destinationPort: source.port, sequenceNumber: 1, acknowledgementNumber: 1, flags: ["ack", "psh"], windowSize: 65535, payload: JSON.stringify(response) } }));
     });
   }
 
@@ -80,6 +84,7 @@ export class NetworkServiceHost {
     const key = endpointKey(source);
     this.dnsResponses.delete(key);
     const result = this.transport.sendUdp(sourceIp, this.ipAddress, 53, JSON.stringify({ name, type }), sourcePort);
+    this.transport.drainOutgoingPackets();
     if (!result.delivered) throw new Error(`DNS request failed: ${result.reason}`);
     const response = this.dnsResponses.get(key);
     this.dnsResponses.delete(key);
@@ -91,6 +96,7 @@ export class NetworkServiceHost {
     const connection = this.transport.connectTcp(sourceIp, this.ipAddress, 80, sourcePort);
     this.httpResponses.delete(endpointKey(connection.local));
     const sent = this.transport.sendTcp(connection.id, JSON.stringify(request));
+    this.transport.drainOutgoingPackets();
     if (!sent.delivered) throw new Error(`HTTP request failed: ${sent.reason}`);
     const response = this.httpResponses.get(endpointKey(connection.local));
     this.httpResponses.delete(endpointKey(connection.local));

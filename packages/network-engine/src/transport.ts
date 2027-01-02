@@ -69,6 +69,7 @@ export class TransportCore {
   private readonly udpListeners = new Map<string, TransportService>();
   private readonly connections = new Map<string, TcpConnection>();
   private nextEphemeralPort = 49152;
+  private readonly outgoingPackets: Ipv4Packet[] = [];
 
   listenTcp(ipAddress: string, port: number, onData: TransportService["onData"]): TransportEndpoint {
     return this.listen("tcp", ipAddress, port, onData);
@@ -177,6 +178,10 @@ export class TransportCore {
     connection.service.onData(segment.payload, connection.remote);
     return { delivered: true, protocol: "tcp", reason: "delivered", source: connection.remote, destination: connection.local };
   }
+
+  enqueueIpv4Packet(packet: Ipv4Packet): void { this.outgoingPackets.push(packet); }
+
+  drainOutgoingPackets(): Ipv4Packet[] { return this.outgoingPackets.splice(0); }
 
   getConnections(): TcpConnectionSnapshot[] {
     return [...this.connections.values()].map((connection) => this.snapshot(connection));

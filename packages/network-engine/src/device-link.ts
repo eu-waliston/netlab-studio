@@ -10,6 +10,7 @@ import type { Ipv4Packet } from "./packet.js";
 import { forwardStructuredIpv4Packet, type StructuredForwardingResult } from "./forwarding.js";
 import { validatePacketChecksums, type PacketChecksums } from "./checksums.js";
 import type { TransportCore, TransportResult } from "./transport.js";
+import type { DhcpLease, DhcpServer } from "./dhcp.js";
 
 export interface NetworkInterface {
   id: string;
@@ -165,6 +166,7 @@ export class NetworkTopology {
   private readonly routerPorts = new Map<string, { router: RouterCore; interfaceName: string; switchDevice: SwitchCore; switchPortId: string; status: PortStatus }>();
   private readonly routerArpCache = new Map<string, string>();
   private readonly transportHosts = new Map<string, TransportCore>();
+  private readonly dhcpServers = new Map<string, DhcpServer>();
 
   addSwitch(device: SwitchCore): void {
     if (this.switches.has(device.id)) throw new Error(`Switch ${device.id} already exists`);
@@ -299,6 +301,22 @@ export class NetworkTopology {
       link.firstSwitch.setSpanningTreeState(link.firstPortId, "blocking");
       link.secondSwitch.setSpanningTreeState(link.secondPortId, "blocking");
     }
+  }
+
+  attachDhcpServer(server: DhcpServer): void {
+    if (this.dhcpServers.has(server.id)) throw new Error(`DHCP server ${server.id} is already attached`);
+    this.dhcpServers.set(server.id, server);
+  }
+
+  detachDhcpServer(serverId: string): boolean {
+    return this.dhcpServers.delete(serverId);
+  }
+
+  requestDhcpLease(deviceId: string, serverId: string): DhcpLease {
+    const device = this.requireDevice(deviceId);
+    const server = this.dhcpServers.get(serverId);
+    if (!server) throw new Error(`DHCP server ${serverId} does not exist`);
+    return server.discover(device);
   }
 
   attachTransportHost(deviceId: string, transport: TransportCore): void {
@@ -772,9 +790,16 @@ export class NetworkTopology {
         && (decodedPacket.protocol === "udp" || decodedPacket.protocol === "tcp")
         ? transportHost.deliverPacket(decodedPacket)
         : undefined;
+      const responseDeliveries: string[] = [];
+      if (transport?.delivered && transportHost) {
+        for (const responsePacket of transportHost.drainOutgoingPackets()) {
+          const response = this.forwardIpv4Packet(currentRouterId, hopForwarding.egressInterface, responsePacket);
+          responseDeliveries.push(...response.deliveredTo);
+        }
+      }
       return {
         forwarding: { ...hopForwarding, natAppliedOnPath },
-        deliveredTo,
+        deliveredTo: [...new Set([...deliveredTo, ...responseDeliveries])],
         arp: { ingressResolved: ingressArpResolved, egressResolved: egressArpResolved },
         ...(transport ? { transport } : {}),
       };

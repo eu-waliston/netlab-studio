@@ -8,11 +8,18 @@ export interface StudioNode {
   x: number;
   y: number;
   ip?: string;
+  subnetMask?: string;
+  defaultGateway?: string;
+  dnsServer?: string;
+  vlanId?: number;
+  vlans?: number[];
+  routerInterfaces?: Array<{ name: string; ip: string; subnetMask: string; vlanId?: number }>;
 }
 export interface StudioLink {
   id: string;
   source: string;
   target: string;
+  interfaceName?: string;
 }
 export interface TopologyDocument {
   version: 1;
@@ -45,24 +52,35 @@ export function compileTopology(document: TopologyDocument): NetworkTopology {
   document.nodes.forEach((node, index) => {
     if (node.kind === "switch") {
       const device = new SwitchCore(node.id, 24, node.name);
+      for (const vlanId of node.vlans ?? []) if (vlanId !== 1) device.createVlan(vlanId, `VLAN-${vlanId}`);
       topology.addSwitch(device);
       switches.set(node.id, device);
     } else if (node.kind === "router") {
       const device = new RouterCore(node.id, node.name);
-      device.addInterface({
-        name: "GigabitEthernet0/0",
-        ipAddress: node.ip ?? `10.0.${index}.1`,
-        subnetMask: "255.255.255.0",
-        macAddress: macFor(index, 1)
-      });
+      const interfaces = node.routerInterfaces?.length
+        ? node.routerInterfaces
+        : [{
+            name: "GigabitEthernet0/0",
+            ip: node.ip ?? `10.0.${index}.1`,
+            subnetMask: node.subnetMask ?? "255.255.255.0",
+            ...(node.vlanId === undefined ? {} : { vlanId: node.vlanId }),
+          }];
+      interfaces.forEach((iface, interfaceIndex) => device.addInterface({
+        name: iface.name,
+        ipAddress: iface.ip,
+        subnetMask: iface.subnetMask,
+        macAddress: macFor(index, interfaceIndex + 1),
+        ...(iface.vlanId === undefined ? {} : { vlanId: iface.vlanId }),
+      }));
       topology.addRouter(device);
       routers.set(node.id, device);
     } else {
       const device = new VirtualPc(node.id, macFor(index, 2), node.ip ?? `192.168.10.${index + 10}`);
       device.configureIpv4({
         ipAddress: node.ip ?? `192.168.10.${index + 10}`,
-        subnetMask: "255.255.255.0",
-        defaultGateway: "192.168.10.1"
+        subnetMask: node.subnetMask ?? "255.255.255.0",
+        defaultGateway: node.defaultGateway ?? "192.168.10.1",
+        ...(node.dnsServer ? { dnsServer: node.dnsServer } : {})
       });
       topology.addDevice(device);
       hosts.set(node.id, device);
@@ -84,8 +102,12 @@ export function compileTopology(document: TopologyDocument): NetworkTopology {
     if (sourceSwitch && targetSwitch) {
       const firstPort = nextPort(link.source);
       const secondPort = nextPort(link.target);
-      sourceSwitch.configureTrunkPort(firstPort, [1]);
-      targetSwitch.configureTrunkPort(secondPort, [1]);
+      const firstVlans = document.nodes.find((node) => node.id === link.source)?.vlans ?? [1];
+      const secondVlans = document.nodes.find((node) => node.id === link.target)?.vlans ?? [1];
+      const sharedVlans = firstVlans.filter((vlanId) => secondVlans.includes(vlanId));
+      if (sharedVlans.length === 0) throw new Error("Switch trunks must share at least one configured VLAN");
+      sourceSwitch.configureTrunkPort(firstPort, sharedVlans);
+      targetSwitch.configureTrunkPort(secondPort, sharedVlans);
       topology.connectSwitches(link.source, firstPort, link.target, secondPort, link.id);
       return;
     }
@@ -99,10 +121,15 @@ export function compileTopology(document: TopologyDocument): NetworkTopology {
     }
     const port = nextPort(switchId!);
     if (endpointRouter) {
-      switchDevice.configureTrunkPort(port, [1]);
-      const ifaceName = "GigabitEthernet0/0";
+      const routerNode = document.nodes.find((node) => node.id === endpointId);
+      const ifaceName = link.interfaceName ?? routerNode?.routerInterfaces?.[0]?.name ?? "GigabitEthernet0/0";
+      const iface = endpointRouter.getInterfaces().find((item) => item.name === ifaceName);
+      if (!iface) throw new Error(`Router interface ${ifaceName} is not configured on ${endpointId}`);
+      if (iface.vlanId === undefined) switchDevice.configureTrunkPort(port, [1, ...(document.nodes.find((node) => node.id === switchId)?.vlans ?? [])]);
+      else switchDevice.configureAccessPort(port, iface.vlanId);
       topology.connectRouter(endpointId, switchId!, port, ifaceName);
     } else if (endpointHost) {
+      switchDevice.configureAccessPort(port, document.nodes.find((node) => node.id === endpointId)?.vlanId ?? 1);
       topology.connect(endpointId, switchId!, port, link.id);
     }
   });
