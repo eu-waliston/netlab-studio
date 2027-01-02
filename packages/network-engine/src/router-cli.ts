@@ -11,7 +11,10 @@ export class RouterCli {
   private selectedAcl?: AccessControlList;
   private readonly acls = new Map<string, AccessControlList>();
 
-  constructor(readonly device: RouterCore) {}
+  constructor(private device: RouterCore) {}
+
+  /** Rebinds the interpreter without resetting its CLI mode. */
+  setDevice(device: RouterCore): void { this.device = device; }
 
   execute(input: string): RouterCliResult {
     const command = input.trim();
