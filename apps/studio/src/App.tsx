@@ -35,11 +35,7 @@ export function App(){
     if(window.location.pathname!=='/studio') window.history.pushState({},'', '/studio');
     setRoute('studio');
   };
-  const goHome=()=>{
-    window.history.pushState({},'', '/');
-    setRoute('home');
-  };
   return route==='studio'
     ? <StudioApp />
-    : <LandingScreen onEnter={enterStudio} onBackToStudio={enterStudio} />;
+    : <LandingScreen onEnter={enterStudio} />;
 }
