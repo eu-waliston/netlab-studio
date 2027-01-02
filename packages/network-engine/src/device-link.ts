@@ -508,6 +508,7 @@ export class NetworkTopology {
     let currentPacket = packet;
     let lastForwarding: StructuredForwardingResult | undefined;
     let lastEgressArpResolved = false;
+    let natAppliedOnPath = false;
     const visitedRouters = new Set<string>();
     const maxRouterHops = 16;
 
@@ -534,6 +535,7 @@ export class NetworkTopology {
       visitedRouters.add(currentRouterId);
 
       const hopForwarding = forwardStructuredIpv4Packet(currentRouter, currentIngressInterfaceName, currentPacket);
+      natAppliedOnPath ||= hopForwarding.natApplied;
       lastForwarding = hopForwarding;
       if (!hopForwarding.forwarded || !hopForwarding.forwardedPacket || !hopForwarding.egressInterface) {
         if (!hopForwarding.icmpErrorPacket) {
@@ -729,7 +731,7 @@ export class NetworkTopology {
         ? transportHost.deliverPacket(decodedPacket)
         : undefined;
       return {
-        forwarding: hopForwarding,
+        forwarding: { ...hopForwarding, natAppliedOnPath },
         deliveredTo,
         arp: { ingressResolved: ingressArpResolved, egressResolved: egressArpResolved },
         ...(transport ? { transport } : {}),
@@ -778,7 +780,10 @@ export class NetworkTopology {
     return false;
   }
 
-  /** Routes a TCP/UDP packet through a connected router and applies NAT at the routed boundary. */
+  /**
+   * @deprecated Translation-only compatibility helper. Use forwardIpv4Packet()
+   * to apply NAT while delivering the serialized packet through the topology.
+   */
   forwardNatPacket(routerId: string, ingressInterfaceName: string, packet: NatPacket): NatForwardingResult {
     const router = this.routers.get(routerId);
     if (!router) throw new Error(`Router ${routerId} does not exist`);
