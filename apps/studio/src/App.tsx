@@ -165,7 +165,14 @@ export function App() {
           <div className={`inspector-icon node-${selected.kind}`}>{palette.find((item) => item.kind === selected.kind)?.glyph}</div>
           <div className="selected-title"><strong>{selected.name}</strong><small>{selected.kind.toUpperCase()} · {selected.id}</small></div>
           <label>Nome do dispositivo<input value={selected.name} onChange={(event) => updateNode(selected.id, { name: event.target.value })}/></label>
-          {(selected.kind === "pc" || selected.kind === "server" || selected.kind === "router") && <label>Endereço IPv4<input value={selected.ip ?? ""} placeholder="192.168.10.10" onChange={(event) => updateNode(selected.id, { ip: event.target.value })}/></label>}
+          {(selected.kind === "pc" || selected.kind === "server" || selected.kind === "router") && <>
+            <label>Endereço IPv4<input value={selected.ip ?? ""} placeholder="192.168.10.10" onChange={(event) => updateNode(selected.id, { ip: event.target.value })}/></label>
+            <label>Máscara de sub-rede<input value={selected.subnetMask ?? "255.255.255.0"} onChange={(event) => updateNode(selected.id, { subnetMask: event.target.value })}/></label>
+            {(selected.kind === "pc" || selected.kind === "server") && <>
+              <label>Gateway padrão<input value={selected.defaultGateway ?? ""} placeholder="192.168.10.1" onChange={(event) => updateNode(selected.id, { defaultGateway: event.target.value })}/></label>
+              <label>Servidor DNS<input value={selected.dnsServer ?? ""} placeholder="192.168.10.53" onChange={(event) => updateNode(selected.id, { dnsServer: event.target.value })}/></label>
+            </>}
+          </>}
           <div className="inspector-divider"/>
           <div className="property-row"><span>Conexões</span><strong>{document.links.filter((link) => link.source === selected.id || link.target === selected.id).length}</strong></div>
           <div className="property-row"><span>Estado visual</span><strong className="status-ok">● Ativo</strong></div>
