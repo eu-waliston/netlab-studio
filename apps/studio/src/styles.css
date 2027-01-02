@@ -71,3 +71,11 @@
   .scene-caption{font-size:10px}
   .scene-legend{font-size:10px}
 }
+
+/* Integrated device terminal */
+.terminal-toggle{border:1px solid #245064;background:#102330;color:#51dcd2;border-radius:4px;padding:9px 13px;font:11px 'DM Mono'}
+.terminal-toggle.active{background:#16404a;border-color:#2dd4bf;color:#b8fff6}
+.terminal-panel{height:250px;flex-shrink:0;display:flex;flex-direction:column;background:#070d14;border-top:1px solid #245064;box-shadow:0 -12px 30px #0004;min-height:180px}
+.terminal-header{height:42px;flex-shrink:0;display:flex;align-items:center;gap:14px;padding:0 14px;border-bottom:1px solid #1b2b3b;color:#46d8ce;font:10px 'DM Mono';letter-spacing:.8px}
+.terminal-header>div{display:flex;align-items:center;gap:8px}.terminal-header small{color:#60758e;font-size:9px}.terminal-indicator{width:7px;height:7px;border-radius:50%;background:#32d6a8;box-shadow:0 0 8px #32d6a8}.terminal-header label{margin-left:auto;display:flex;align-items:center;gap:8px;color:#71869e;font-size:9px}.terminal-header select{background:#101d2b;border:1px solid #2a4055;color:#dce9f7;border-radius:3px;padding:6px;font:10px 'DM Mono'}.terminal-header button,.terminal-input-row button{background:#132a37;border:1px solid #245064;color:#7ee7df;border-radius:3px;padding:6px 10px;font:10px 'DM Mono'}
+.terminal-output{flex:1;overflow:auto;padding:12px 15px;color:#c5d5e7;font:11px/1.55 'DM Mono';cursor:text}.terminal-welcome{margin:0;color:#607b92}.terminal-entry{margin-bottom:7px}.terminal-entry>div span,.terminal-input-row>span{color:#35d6c9}.terminal-entry pre{white-space:pre-wrap;margin:2px 0 0 12px;color:#a8bad0;font:inherit}.terminal-input-row{height:42px;flex-shrink:0;border-top:1px solid #172638;display:flex;align-items:center;gap:10px;padding:0 12px}.terminal-input-row>span{font:10px 'DM Mono';white-space:nowrap}.terminal-input-row input{flex:1;min-width:0;border:0;outline:0;background:transparent;color:#edf7ff;font:11px 'DM Mono'}.terminal-input-row button:disabled{opacity:.4;cursor:not-allowed}

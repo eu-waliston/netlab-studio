@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState, type PointerEvent } from "react";
 import { compileTopology, starterTopology, type DeviceKind, type StudioLink, type StudioNode, type TopologyDocument } from "./model";
 import { Network3DView } from "./Network3DView";
+import { TerminalPanel } from "./TerminalPanel";
 
 const palette: Array<{ kind: DeviceKind; label: string; glyph: string }> = [
   { kind: "pc", label: "PC", glyph: "▣" },
@@ -12,6 +13,7 @@ const palette: Array<{ kind: DeviceKind; label: string; glyph: string }> = [
 export function App() {
   const [document, setDocument] = useState<TopologyDocument>(starterTopology);
   const [view, setView] = useState<"2d" | "3d">("2d");
+  const [terminalOpen, setTerminalOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>("sw-1");
   const [connectMode, setConnectMode] = useState(false);
   const [connectFrom, setConnectFrom] = useState<string | null>(null);
@@ -20,8 +22,8 @@ export function App() {
   const fileInput = useRef<HTMLInputElement>(null);
   const selected = document.nodes.find((node) => node.id === selectedId) ?? null;
   const compiled = useMemo(() => {
-    try { compileTopology(document); return { valid: true, message: "Topologia compatível com o motor de rede." }; }
-    catch (error) { return { valid: false, message: error instanceof Error ? error.message : "Topologia inválida." }; }
+    try { return { valid: true, message: "Topologia compatível com o motor de rede.", topology: compileTopology(document) }; }
+    catch (error) { return { valid: false, message: error instanceof Error ? error.message : "Topologia inválida.", topology: null }; }
   }, [document]);
 
   const updateNode = (id: string, patch: Partial<StudioNode>) => setDocument((current) => ({
@@ -133,6 +135,7 @@ export function App() {
             <button className={view === "2d" ? "selected" : ""} onClick={() => setView("2d")}>▦ 2D</button>
             <button className={view === "3d" ? "selected" : ""} onClick={() => setView("3d")}>◇ 3D</button>
           </div>
+          <button className={`terminal-toggle ${terminalOpen ? "active" : ""}`} onClick={() => setTerminalOpen((open) => !open)}>⌘ CLI</button>
           <button className={`connect-toggle ${connectMode ? "armed" : ""}`} onClick={() => { setConnectMode((value) => !value); setConnectFrom(null); }}>{connectMode ? "ESC · Cancelar conexão" : "+ Criar link"}</button>
         </div>
         <div className={`canvas-wrap ${view === "3d" ? "canvas-3d" : ""}`}>
@@ -163,6 +166,7 @@ export function App() {
             {document.nodes.length === 0 && <div className="empty-state">Adicione dispositivos para começar sua topologia.</div>}
           </div>}
         </div>
+        {terminalOpen && compiled.valid && compiled.topology && <TerminalPanel topology={compiled.topology} nodes={document.nodes.filter((node) => node.kind === "switch" || node.kind === "router")} />}
         <footer className="statusbar"><span className={compiled.valid ? "status-ok" : "status-error"}>● {compiled.valid ? "ENGINE READY" : "ENGINE ERROR"}</span><span>{notice}</span><span>SNAP 24PX</span></footer>
       </section>
       <aside className="inspector">
