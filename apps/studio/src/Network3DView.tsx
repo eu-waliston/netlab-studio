@@ -131,7 +131,14 @@ export function Network3DView({ nodes, links, selectedId, onSelect, onPositionCh
       const steel = material(0x354b5e, 0.82);
       const portSocket = material(0x02070d, 0.18);
       const contact = material(0x9bb2c2, 0.7);
-      const ledOn = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.5, metalness: 0.1, roughness: 0.25 });
+      const deviceReady = node.kind === "switch"
+        ? !(node.switchPorts?.length) || node.switchPorts.some((port) => port.adminStatus === "up")
+        : node.kind === "router"
+          ? !(node.routerInterfaces?.length) || node.routerInterfaces.some((iface) => iface.status !== "down")
+          : true;
+      const ledColor = deviceReady ? color : 0xff5368;
+      const ledOn = new THREE.MeshStandardMaterial({ color: ledColor, emissive: ledColor, emissiveIntensity: 1.5, metalness: 0.1, roughness: 0.25 });
+      const ledOff = new THREE.MeshStandardMaterial({ color: 0x4a1b2a, emissive: 0x2b0a13, emissiveIntensity: 0.25, metalness: 0.1, roughness: 0.35 });
 
       const addBox = (width: number, height: number, depth: number, mat: THREE.Material, px: number, py: number, pz: number) => {
         const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), mat);
@@ -141,8 +148,8 @@ export function Network3DView({ nodes, links, selectedId, onSelect, onPositionCh
         group.add(mesh);
         return mesh;
       };
-      const addLed = (px: number, py: number, pz: number, size = 0.045) => {
-        const led = new THREE.Mesh(new THREE.BoxGeometry(size, size, 0.018), ledOn);
+      const addLed = (px: number, py: number, pz: number, size = 0.045, active = true) => {
+        const led = new THREE.Mesh(new THREE.BoxGeometry(size, size, 0.018), active ? ledOn : ledOff);
         led.position.set(px, py, pz);
         group.add(led);
       };
@@ -161,8 +168,9 @@ export function Network3DView({ nodes, links, selectedId, onSelect, onPositionCh
         for (let port = 0; port < 8; port += 1) {
           const px = -0.72 + port * 0.205;
           addRj45(px, -0.015, 0.575, 0.135, 0.12);
-          addLed(px - 0.045, 0.105, 0.575, 0.028);
-          addLed(px + 0.045, 0.105, 0.575, 0.028);
+          const portUp = node.switchPorts?.[port]?.adminStatus !== "down";
+          addLed(px - 0.045, 0.105, 0.575, 0.028, portUp);
+          addLed(px + 0.045, 0.105, 0.575, 0.028, portUp);
         }
         for (let vent = 0; vent < 13; vent += 1) {
           addBox(0.035, 0.012, 0.018, dark, -0.72 + vent * 0.12, 0.205, 0.28);
@@ -176,7 +184,8 @@ export function Network3DView({ nodes, links, selectedId, onSelect, onPositionCh
         for (let port = 0; port < 4; port += 1) {
           const px = -0.48 + port * 0.32;
           addRj45(px, -0.015, 0.548, 0.17, 0.14);
-          addLed(px, 0.105, 0.55, 0.032);
+          const interfaceUp = node.routerInterfaces?.[port]?.status !== "down";
+          addLed(px, 0.105, 0.55, 0.032, interfaceUp);
         }
         addBox(0.18, 0.14, 0.04, steel, 0.62, 0.005, 0.55);
         addLed(0.62, 0.015, 0.58, 0.045);
@@ -323,6 +332,21 @@ export function Network3DView({ nodes, links, selectedId, onSelect, onPositionCh
         world.add(packet);
         packetRunners.push({ mesh: packet, curve, phase: (linkIndex * 0.23) % 1, speed: 0.16 + (linkIndex % 3) * 0.025 });
       }
+      const hopCanvas = window.document.createElement("canvas");
+      hopCanvas.width = 512;
+      hopCanvas.height = 96;
+      const hopContext = hopCanvas.getContext("2d");
+      if (hopContext) {
+        hopContext.fillStyle = operational ? "#a9f8f1" : "#ff8797";
+        hopContext.font = "bold 34px monospace";
+        hopContext.textAlign = "center";
+        hopContext.fillText(`${sourceNode?.name ?? "?"} → ${targetNode?.name ?? "?"}`, 256, 58);
+      }
+      const hopTexture = new THREE.CanvasTexture(hopCanvas);
+      const hopLabel = new THREE.Sprite(new THREE.SpriteMaterial({ map: hopTexture, transparent: true, depthTest: false }));
+      hopLabel.position.copy(curve.getPointAt(0.5)).add(new THREE.Vector3(0, 0.28, 0));
+      hopLabel.scale.set(2.2, 0.42, 1);
+      world.add(hopLabel);
       const connectorMaterial = new THREE.MeshStandardMaterial({ color: 0x9bece8, emissive: 0x126f70, emissiveIntensity: 0.7 });
       for (const point of [start, end]) {
         const connector = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.16, 8), connectorMaterial);
