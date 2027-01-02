@@ -107,17 +107,47 @@ export function Network3DView({ nodes, links, selectedId, onSelect }: Network3DV
     }
 
     const positions = new Map<string, THREE.Vector3>();
+    // Start from the editor coordinates, then relax close pairs so the physical
+    // scene remains recognizable without stacking devices on top of one another.
     const minX = Math.min(...nodes.map((node) => node.x), 0);
     const maxX = Math.max(...nodes.map((node) => node.x), 800);
     const minY = Math.min(...nodes.map((node) => node.y), 0);
     const maxY = Math.max(...nodes.map((node) => node.y), 500);
     const spanX = Math.max(maxX - minX, 400);
     const spanY = Math.max(maxY - minY, 300);
-    nodes.forEach((node, index) => {
-      const x = ((node.x - minX) / spanX - 0.5) * 15;
-      const z = ((node.y - minY) / spanY - 0.5) * 9;
+    const layout = nodes.map((node) => ({
+      node,
+      x: ((node.x - minX) / spanX - 0.5) * 14,
+      z: ((node.y - minY) / spanY - 0.5) * 8,
+    }));
+    for (let pass = 0; pass < 42; pass += 1) {
+      for (let a = 0; a < layout.length; a += 1) {
+        for (let b = a + 1; b < layout.length; b += 1) {
+          const left = layout[a];
+          const right = layout[b];
+          let dx = right.x - left.x;
+          let dz = right.z - left.z;
+          let distance = Math.hypot(dx, dz);
+          const minimum = 2.65;
+          if (distance >= minimum) continue;
+          if (distance < 0.001) {
+            dx = (a % 2 ? 1 : -1) * 0.01;
+            dz = (b % 2 ? 1 : -1) * 0.01;
+            distance = Math.hypot(dx, dz);
+          }
+          const push = (minimum - distance) * 0.24;
+          const ux = dx / distance;
+          const uz = dz / distance;
+          left.x -= ux * push;
+          left.z -= uz * push;
+          right.x += ux * push;
+          right.z += uz * push;
+        }
+      }
+    }
+    layout.forEach(({ node, x, z }, index) => {
       const y = node.kind === "server" ? 1.55 : node.kind === "switch" ? 1.15 : node.kind === "router" ? 1.25 : 0.65;
-      const position = new THREE.Vector3(x, y, z);
+      const position = new THREE.Vector3(THREE.MathUtils.clamp(x, -8.2, 8.2), y, THREE.MathUtils.clamp(z, -5.2, 5.2));
       positions.set(node.id, position);
       const group = new THREE.Group();
       group.position.copy(position);
@@ -177,26 +207,29 @@ export function Network3DView({ nodes, links, selectedId, onSelect }: Network3DV
       }
       const labelTexture = new THREE.CanvasTexture(labelCanvas);
       const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTexture, transparent: true, depthTest: false }));
-      label.position.set(0, 0.9, 0);
-      label.scale.set(3.05, 0.76, 1);
+      label.position.set(index % 2 === 0 ? -0.18 : 0.18, 1.12 + (index % 3) * 0.12, 0);
+      label.scale.set(3.25, 0.82, 1);
       group.add(label);
       group.userData.deviceId = node.id;
       if (index === 0) group.rotation.y = -0.12;
     });
 
-    links.forEach((link) => {
+    links.forEach((link, linkIndex) => {
       const from = positions.get(link.source);
       const to = positions.get(link.target);
       if (!from || !to) return;
       const start = from.clone().add(new THREE.Vector3(0, -0.1, 0));
       const end = to.clone().add(new THREE.Vector3(0, -0.1, 0));
-      const lift = Math.max(0.8, Math.abs(start.x - end.x) * 0.12);
-      const curve = new THREE.CatmullRomCurve3([
-        start,
-        start.clone().add(new THREE.Vector3(0, lift, 0)),
-        end.clone().add(new THREE.Vector3(0, lift, 0)),
-        end,
-      ]);
+      const dx = end.x - start.x;
+      const dz = end.z - start.z;
+      const length = Math.max(Math.hypot(dx, dz), 0.01);
+      const side = new THREE.Vector3(-dz / length, 0, dx / length);
+      // Each connection gets its own shallow routing lane to reduce cable overlap.
+      const lane = ((linkIndex % 3) - 1) * 0.42;
+      const lift = 0.72 + (linkIndex % 4) * 0.16 + length * 0.035;
+      const startControl = start.clone().lerp(end, 0.28).addScaledVector(side, lane).add(new THREE.Vector3(0, lift, 0));
+      const endControl = start.clone().lerp(end, 0.72).addScaledVector(side, lane).add(new THREE.Vector3(0, lift, 0));
+      const curve = new THREE.CatmullRomCurve3([start, startControl, endControl, end]);
       const cable = new THREE.Mesh(
         new THREE.TubeGeometry(curve, 28, 0.035, 7, false),
         new THREE.MeshStandardMaterial({ color: 0x21d9d0, emissive: 0x087e82, emissiveIntensity: 0.65, metalness: 0.35, roughness: 0.38 }),
