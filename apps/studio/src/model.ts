@@ -11,6 +11,8 @@ export interface StudioNode {
   subnetMask?: string;
   defaultGateway?: string;
   dnsServer?: string;
+  vlanId?: number;
+  vlans?: number[];
 }
 export interface StudioLink {
   id: string;
@@ -48,6 +50,7 @@ export function compileTopology(document: TopologyDocument): NetworkTopology {
   document.nodes.forEach((node, index) => {
     if (node.kind === "switch") {
       const device = new SwitchCore(node.id, 24, node.name);
+      for (const vlanId of node.vlans ?? []) if (vlanId !== 1) device.createVlan(vlanId, `VLAN-${vlanId}`);
       topology.addSwitch(device);
       switches.set(node.id, device);
     } else if (node.kind === "router") {
@@ -56,7 +59,8 @@ export function compileTopology(document: TopologyDocument): NetworkTopology {
         name: "GigabitEthernet0/0",
         ipAddress: node.ip ?? `10.0.${index}.1`,
         subnetMask: node.subnetMask ?? "255.255.255.0",
-        macAddress: macFor(index, 1)
+        macAddress: macFor(index, 1),
+        ...(node.vlanId === undefined ? {} : { vlanId: node.vlanId })
       });
       topology.addRouter(device);
       routers.set(node.id, device);
@@ -107,6 +111,7 @@ export function compileTopology(document: TopologyDocument): NetworkTopology {
       const ifaceName = "GigabitEthernet0/0";
       topology.connectRouter(endpointId, switchId!, port, ifaceName);
     } else if (endpointHost) {
+      switchDevice.configureAccessPort(port, document.nodes.find((node) => node.id === endpointId)?.vlanId ?? 1);
       topology.connect(endpointId, switchId!, port, link.id);
     }
   });
