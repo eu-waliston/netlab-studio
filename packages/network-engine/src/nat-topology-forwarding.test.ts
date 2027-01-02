@@ -6,6 +6,7 @@ import {
   SwitchCore,
   VirtualPc,
   createIpv4Packet,
+  readArpPacket,
   readSerializedIpv4Packet,
 } from "./index.js";
 
@@ -225,7 +226,11 @@ describe("NetworkTopology NAT and ACL packet forwarding", () => {
     expect(router.getStaticNatMappings()).toEqual([
       { insideLocalIp: "192.168.10.50", insideGlobalIp: "203.0.113.50" },
     ]);
-    expect(server.getReceivedFrames()).toHaveLength(0);
+    expect(server.getReceivedFrames()).toHaveLength(1);
+    expect(readArpPacket(server.getReceivedFrames()[0]?.payload as Uint8Array)).toMatchObject({
+      operation: "reply",
+      senderIp: "203.0.113.1",
+    });
   });
 
   it("applies inbound ACLs before NAT and prevents denied packets from reaching the inside host", () => {
