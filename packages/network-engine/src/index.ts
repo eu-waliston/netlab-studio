@@ -13,6 +13,7 @@ export * from "./forwarding.js";
 export * from "./services.js";
 export * from "./service-host.js";
 export * from "./wire.js";
+export * from "./fragmentation.js";
 
 export * from "./ethernet-wire.js";
 export * from "./arp-wire.js";

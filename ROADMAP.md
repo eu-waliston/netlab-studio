@@ -27,7 +27,8 @@ Este documento separa o que já existe do que ainda precisa ser construído. O p
 - [x] Implementar ICMP destination-unreachable e time-exceeded gerados pelo encaminhamento.
 - [x] Decrementar TTL em cada salto L3 e interromper loops de roteamento; produzir falhas para rotas ausentes e interfaces down.
 - [x] Adicionar checksums IPv4/TCP/UDP/ICMP e validação de pacotes.
-- [ ] Implementar fragmentação IPv4 e remontagem com limites e expiração.
+- [x] Adicionar fragmentação IPv4 em wire bytes por MTU, reassembly fora de ordem, rejeição de sobreposição, limites de memória/datagramas e expiração por relógio lógico.
+- [ ] Integrar MTU por interface ao encaminhamento multi-roteador e remontagem automática no host de destino.
 - [x] Implementar NAT estático e PAT bidirecional para TCP/UDP no encaminhamento real da topologia, com ACLs avaliadas nos limites de entrada e saída.
 - [x] Implementar NAT estático para ICMP Echo e PAT para echo-request/echo-reply, incluindo tradução do identificador ICMP no encaminhamento Ethernet real.
 - [x] Adicionar expiração determinística de traduções PAT TCP/UDP e ICMP por relógio lógico da simulação; o timeout padrão é 300 ticks e pode ser avançado explicitamente pelo laboratório.
