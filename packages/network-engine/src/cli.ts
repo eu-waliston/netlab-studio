@@ -21,6 +21,7 @@ export class SwitchCli {
     const command = input.trim();
     if (!command) return this.result("");
     const lower = command.toLowerCase();
+    if (lower === "help" || lower === "?") return this.result(this.help());
     if (lower === "enable" && this.mode === "user") { this.mode = "privileged"; return this.result(""); }
     if (lower === "disable" && this.mode === "privileged") { this.mode = "user"; return this.result(""); }
     if (lower === "configure terminal" && this.mode === "privileged") { this.mode = "global-config"; return this.result("Enter configuration commands, one per line. End with CNTL/Z."); }
@@ -36,7 +37,18 @@ export class SwitchCli {
     if (this.mode === "global-config") return this.configure(command);
     if (this.mode === "vlan-config") return this.configureVlan(command);
     if (this.mode === "interface-config") return this.configureInterface(command);
-    return this.result("% Invalid input. Enter enable to access privileged EXEC mode.");
+    return this.result(this.mode === "user" ? "% Invalid input. Enter enable to access privileged EXEC mode." : "% Invalid input. Type help or ? to see commands available in this mode.");
+  }
+
+  private help(): string {
+    const commands: Record<CliMode, string[]> = {
+      user: ["enable        Enter privileged EXEC mode", "help / ?      Show available commands"],
+      privileged: ["disable", "configure terminal", "show vlan brief", "show interfaces status", "show mac address-table", "show running-config", "help / ?"],
+      "global-config": ["hostname <name>", "vlan <id>", "interface <name>", "end", "exit", "help / ?"],
+      "vlan-config": ["name <name>", "exit", "end", "help / ?"],
+      "interface-config": ["switchport mode access", "switchport access vlan <id>", "switchport trunk allowed vlan <ids>", "shutdown / no shutdown", "exit / end", "help / ?"],
+    };
+    return ["Available commands:", ...commands[this.mode].map((item) => "  " + item)].join("\n");
   }
 
   private configure(command: string): CliResult {

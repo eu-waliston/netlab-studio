@@ -22,6 +22,18 @@ describe("SwitchCli", () => {
     cli.setDevice(new SwitchCore("sw-1", 2, "SW-01"));
     expect(cli.execute("").prompt).toBe("SW-01#");
   });
+  it("provides contextual help in user and privileged modes", () => {
+    const cli = new SwitchCli(new SwitchCore("sw-help", 2));
+    expect(cli.execute("help").output).toContain("enable");
+    expect(cli.execute("enable").prompt).toBe("Switch#");
+    expect(cli.execute("?").output).toContain("show vlan brief");
+    expect(cli.execute("help").output).toContain("configure terminal");
+  });
+  it("shows a mode-aware error after entering privileged mode", () => {
+    const cli = new SwitchCli(new SwitchCore("sw-error", 2));
+    cli.execute("enable");
+    expect(cli.execute("not-a-command").output).toContain("Type help or ?");
+  });
   it("supports show commands and port shutdown", () => {
     const sw = new SwitchCore("sw-1", 2);
     const cli = new SwitchCli(sw);
